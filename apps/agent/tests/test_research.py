@@ -119,14 +119,26 @@ def test_other_errors_do_not_fall_back():
         asyncio.run(researcher.research("q"))
 
 
+def test_a_genuine_bad_request_does_not_fall_back():
+    researcher = Researcher(_refused(400, {"error": {"message": "invalid schema"}}), ESSAY, None, fallbacks=[ESSAY])
+    with pytest.raises(ModelHTTPError):
+        asyncio.run(researcher.research("q"))
+
+
 def test_fallbacks_and_providers_come_from_the_environment(monkeypatch):
-    assert config.research_fallbacks(False) == [] and config.research_providers() == []
+    assert config.research_fallbacks(False) == config.RESEARCH_FALLBACKS and config.research_providers() == []
+    assert config.research_fallbacks(True) == config.DEEP_RESEARCH_FALLBACKS
+    monkeypatch.setenv("ARCHANGEL_RESEARCH_FALLBACKS", "")
+    assert config.research_fallbacks(False) == []  # set but empty: none
     monkeypatch.setenv("ARCHANGEL_RESEARCH_FALLBACKS", " a/one, b/two ,")
     monkeypatch.setenv("ARCHANGEL_DEEP_RESEARCH_FALLBACKS", "c/three")
     monkeypatch.setenv("ARCHANGEL_RESEARCH_PROVIDERS", "perplexity,openai")
     assert config.research_fallbacks(False) == ["a/one", "b/two"]
     assert config.research_fallbacks(True) == ["c/three"]
     assert config.research_providers() == ["perplexity", "openai"]
+    assert config.research_providers(deep=True) == ["perplexity", "openai"]
+    monkeypatch.setenv("ARCHANGEL_DEEP_RESEARCH_PROVIDERS", "openai")
+    assert config.research_providers(deep=True) == ["openai"] and config.research_providers() == ["perplexity", "openai"]
 
 
 def test_a_provider_order_replaces_the_trusted_order(monkeypatch):

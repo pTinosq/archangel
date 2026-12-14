@@ -71,18 +71,18 @@ def main() -> None:
     research_key, _ = config.research_api_key()
     via = config.research_via()
     logs.log.info("research uses %s", via)  # so it's plain whether it's the key the operator expects
-    hosts = config.research_providers() or None
 
-    def research_model(name: str, timeout: float = TIMEOUT) -> Model:
-        return openrouter(name, timeout, api_key=research_key, providers=hosts)
+    def research_model(name: str, deep: bool = False) -> Model:
+        hosts = config.research_providers(deep) or None
+        return openrouter(name, DEEP_TIMEOUT if deep else TIMEOUT, api_key=research_key, providers=hosts)
 
     researcher = Researcher(
         research_model(config.research_model()),
-        research_model(config.deep_research_model(), DEEP_TIMEOUT),
+        research_model(config.deep_research_model(), deep=True),
         search,
         via=via,
         fallbacks=[research_model(name) for name in config.research_fallbacks(deep=False)],
-        deep_fallbacks=[research_model(name, DEEP_TIMEOUT) for name in config.research_fallbacks(deep=True)],
+        deep_fallbacks=[research_model(name, deep=True) for name in config.research_fallbacks(deep=True)],
         key=research_key,
     )
     site = config.public_url() or f"http://127.0.0.1:{config.port()}"
