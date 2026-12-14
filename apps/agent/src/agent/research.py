@@ -12,13 +12,12 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 from pydantic_ai import Agent
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.models import Model
 
 from agent import activity, logs
 from agent.messages import Image
 
-RESEARCH = "perplexity/sonar-pro-search"
-DEEP = "perplexity/sonar-deep-research"
 DEEP_TIMEOUT = 900  # seconds: it researches for minutes before answering at all
 TAVILY = "https://api.tavily.com"
 PAGE_CHARACTERS = 30_000  # a long page's first part: where lists and answers usually are
@@ -107,12 +106,29 @@ class Researcher:
 
     async def research(self, question: str, deep: bool = False) -> str:
         """A cited answer, in under a minute; `deep`, an exhaustive one, in minutes."""
-        result = await logs.run(self._deep if deep else self._research, question)
+        try:
+            result = await logs.run(self._deep if deep else self._research, question)
+        except ModelHTTPError as error:
+            if hint := _billing(error):
+                raise RuntimeError(hint) from error
+            raise
         # The text cites [1], [2]…; the sources come beside it, in order.
         citations = (result.response.provider_details or {}).get("annotations", [])
         urls = [c["url_citation"]["url"] for c in citations if c.get("type") == "url_citation"]
         sources = "\n".join(f"[{n}] {url}" for n, url in enumerate(urls, 1))
         return f"{result.output}\n\nSources:\n{sources}" if sources else result.output
+
+
+def _billing(error: ModelHTTPError) -> str | None:
+    """OpenRouter's spend limit or credit running out is the operator's to fix, not a reason to retry."""
+    text = f"{error.body}".lower()
+    if error.status_code == 402 or (error.status_code in (400, 403) and ("spend limit" in text or "credit" in text)):
+        return (
+            "OpenRouter refused the research call: the API key's spend limit or the account's credit is used up "
+            "(openrouter.ai/settings/credits to top up, openrouter.ai/settings/keys to raise the key's limit or "
+            "use another key as OPENROUTER_API_KEY). Retrying won't help until then."
+        )
+    return None
 
 
 def tavily(key: str) -> httpx.AsyncClient:

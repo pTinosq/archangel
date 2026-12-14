@@ -7,12 +7,22 @@ from agent.channels.twilio import Account
 DEFAULT_MODEL = "anthropic/claude-sonnet-5.5"
 DEFAULT_VISION_MODEL = "typesafe/jev-1.14"
 DEFAULT_FALLBACK_VISION_MODEL = "openai/gpt-6-luna"
+DEFAULT_RESEARCH_MODEL = "perplexity/sonar-pro-search"
+DEFAULT_DEEP_RESEARCH_MODEL = "perplexity/sonar-deep-research"
 DEFAULT_RELAY_URL = "http://localhost:8080"
 DEFAULT_PORT = 8765
 
 
 def model() -> str:
     return os.environ.get("ARCHANGEL_MODEL", DEFAULT_MODEL)
+
+
+def research_model() -> str:
+    return os.environ.get("ARCHANGEL_RESEARCH_MODEL", DEFAULT_RESEARCH_MODEL)
+
+
+def deep_research_model() -> str:
+    return os.environ.get("ARCHANGEL_DEEP_RESEARCH_MODEL", DEFAULT_DEEP_RESEARCH_MODEL)
 
 
 def vision_model() -> str:

@@ -2,7 +2,9 @@ import asyncio
 import json
 
 import httpx
+import pytest
 from pydantic_ai import ModelResponse, TextPart
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.models.function import FunctionModel
 
 from agent import activity
@@ -24,6 +26,28 @@ RESEARCH = "Tesco closes at 5pm.[1]\n\nSources:\n[1] https://tesco.com/a\n[2] ht
 
 def test_research_cites_its_sources():
     assert asyncio.run(Researcher(ESSAY, ESSAY, None).research("When does Tesco close?")) == RESEARCH
+
+
+def _refused(status: int, body: object) -> FunctionModel:
+    def fail(messages, info):
+        raise ModelHTTPError(status, "m", body)
+
+    return FunctionModel(fail)
+
+
+@pytest.mark.parametrize("status", [400, 402])
+def test_a_spent_limit_is_explained_to_the_operator(status):
+    body = {"message": "This API key's spend limit does not cover another paid tool call in this request."}
+    researcher = Researcher(_refused(status, body), _refused(status, body), None)
+    for deep in (False, True):
+        with pytest.raises(RuntimeError, match="OPENROUTER_API_KEY"):
+            asyncio.run(researcher.research("q", deep=deep))
+
+
+def test_other_model_errors_pass_through():
+    researcher = Researcher(_refused(500, "boom"), ESSAY, None)
+    with pytest.raises(ModelHTTPError):
+        asyncio.run(researcher.research("q"))
 
 
 def test_quick_searches_return_web_results():
