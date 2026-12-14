@@ -67,8 +67,14 @@ def main() -> None:
         ModelInvestigator(fallback, prompts.live("investigator")),
     )
     search = (key := config.tavily_api_key()) and tavily(key)
+    research_key, _ = config.research_api_key()
+    via = config.research_via()
+    logs.log.info("research uses %s", via)  # so it's plain whether it's the key the operator expects
     researcher = Researcher(
-        openrouter(config.research_model()), openrouter(config.deep_research_model(), DEEP_TIMEOUT), search
+        openrouter(config.research_model(), api_key=research_key),
+        openrouter(config.deep_research_model(), DEEP_TIMEOUT, api_key=research_key),
+        search,
+        via=via,
     )
     site = config.public_url() or f"http://127.0.0.1:{config.port()}"
     connectors = Connectors(store, site, DATA)

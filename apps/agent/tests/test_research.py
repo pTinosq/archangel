@@ -7,7 +7,7 @@ from pydantic_ai import ModelResponse, TextPart
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.models.function import FunctionModel
 
-from agent import activity
+from agent import activity, config
 from agent.research import TAVILY, Researcher
 
 ESSAY = FunctionModel(
@@ -42,6 +42,31 @@ def test_a_spent_limit_is_explained_to_the_operator(status):
     for deep in (False, True):
         with pytest.raises(RuntimeError, match="OPENROUTER_API_KEY"):
             asyncio.run(researcher.research("q", deep=deep))
+
+
+def test_the_spend_limit_error_quotes_the_provider_and_names_the_key():
+    body = {"message": "This API key's spend limit does not cover another paid tool call in this request."}
+    via = "ARCHANGEL_RESEARCH_API_KEY (…wxyz) at https://openrouter.ai/api/v1"
+    researcher = Researcher(_refused(400, body), ESSAY, None, via=via)
+    with pytest.raises(RuntimeError) as raised:
+        asyncio.run(researcher.research("q"))
+    text = str(raised.value)
+    assert body["message"] in text
+    assert via in text
+    assert "openrouter.ai/settings/keys" in text and "separate from account credit" in text
+
+
+def test_research_uses_its_own_key_when_set(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "shared-key-0000000000")
+    assert config.research_api_key() == ("shared-key-0000000000", "OPENROUTER_API_KEY")
+    monkeypatch.setenv("ARCHANGEL_RESEARCH_API_KEY", "research-key-1111111111")
+    assert config.research_api_key() == ("research-key-1111111111", "ARCHANGEL_RESEARCH_API_KEY")
+    via = config.research_via()
+    assert "…1111" in via and "research-key" not in via and "openrouter.ai" in via
+
+
+def test_a_short_key_is_not_fingerprinted():
+    assert "abcd" not in config.key_fingerprint("abcd")
 
 
 def test_other_model_errors_pass_through():
