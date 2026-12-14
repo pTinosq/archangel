@@ -4,6 +4,7 @@ import sys
 
 import httpx
 import pydantic_ai
+from pydantic_ai.models import Model
 
 from agent import config, logs
 from agent.channels.cli import CliChannel
@@ -17,7 +18,7 @@ from agent.gateway import Gateway
 from agent.helper import Helper
 from agent.links import Links
 from agent.location import Whereabouts
-from agent.models import openrouter
+from agent.models import TIMEOUT, openrouter
 from agent.orchestrator import Orchestrator
 from agent.devices.guard import ModelGuard
 from agent.devices.investigator import ModelInvestigator
@@ -70,11 +71,19 @@ def main() -> None:
     research_key, _ = config.research_api_key()
     via = config.research_via()
     logs.log.info("research uses %s", via)  # so it's plain whether it's the key the operator expects
+    hosts = config.research_providers() or None
+
+    def research_model(name: str, timeout: float = TIMEOUT) -> Model:
+        return openrouter(name, timeout, api_key=research_key, providers=hosts)
+
     researcher = Researcher(
-        openrouter(config.research_model(), api_key=research_key),
-        openrouter(config.deep_research_model(), DEEP_TIMEOUT, api_key=research_key),
+        research_model(config.research_model()),
+        research_model(config.deep_research_model(), DEEP_TIMEOUT),
         search,
         via=via,
+        fallbacks=[research_model(name) for name in config.research_fallbacks(deep=False)],
+        deep_fallbacks=[research_model(name, DEEP_TIMEOUT) for name in config.research_fallbacks(deep=True)],
+        key=research_key,
     )
     site = config.public_url() or f"http://127.0.0.1:{config.port()}"
     connectors = Connectors(store, site, DATA)
