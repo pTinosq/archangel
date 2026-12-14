@@ -97,13 +97,26 @@ def _list(name: str) -> list[str]:
     return [item.strip() for item in os.environ.get(name, "").split(",") if item.strip()]
 
 
+RESEARCH_FALLBACKS = ["perplexity/sonar-pro", "anthropic/claude-sonnet-5.5:online"]
+DEEP_RESEARCH_FALLBACKS = ["perplexity/sonar-reasoning-pro", "anthropic/claude-sonnet-5.5:online"]
+"""Defaults, by preference: another Perplexity model (same web search, a different model), then a maker's model with
+OpenRouter's web plugin (`:online`) for when Perplexity's host itself refuses. A few pence to ~30p a report."""
+
+
 def research_fallbacks(deep: bool) -> list[str]:
-    """Models tried, in order, when research is refused over credit or a spend limit (none: no fallback)."""
-    return _list("ARCHANGEL_DEEP_RESEARCH_FALLBACKS" if deep else "ARCHANGEL_RESEARCH_FALLBACKS")
+    """Models tried, in order, when research is refused over credit or a spend limit. Unset: the defaults above; set
+    (even empty): exactly what it says, so an empty value turns fallbacks off."""
+    name = "ARCHANGEL_DEEP_RESEARCH_FALLBACKS" if deep else "ARCHANGEL_RESEARCH_FALLBACKS"
+    if name not in os.environ:
+        return list(DEEP_RESEARCH_FALLBACKS if deep else RESEARCH_FALLBACKS)
+    return _list(name)
 
 
-def research_providers() -> list[str]:
-    """OpenRouter hosts research tries, in order (none: the trusted list's order)."""
+def research_providers(deep: bool = False) -> list[str]:
+    """OpenRouter hosts research tries, in order (none: the trusted list's order). For deep research the deep
+    variable, if set, wins."""
+    if deep and "ARCHANGEL_DEEP_RESEARCH_PROVIDERS" in os.environ:
+        return _list("ARCHANGEL_DEEP_RESEARCH_PROVIDERS")
     return _list("ARCHANGEL_RESEARCH_PROVIDERS")
 
 
