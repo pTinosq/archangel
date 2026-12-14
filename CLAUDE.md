@@ -42,6 +42,7 @@ just pc-screenshot
 just bridge-windows-test  # the Windows bridge's tests that run anywhere (CI runs the rest on Windows)
 just tunnel           # ngrok, for running without the cable
 just test             # all tests
+just research-key     # what OpenRouter says about the research key now (limit, remaining, reset, usage)
 just style owner sms  # which writing style an audience gets, and its text (no arguments: list them)
 just twin alex        # the context twin on a real model, in a terminal, from a made-up graph
 just twin-eval        # the twin's evals on a real model (pass rates; costs a little)
@@ -112,6 +113,7 @@ The pilot never handles coordinates: it describes what to tap, vision finds the 
 | `ARCHANGEL_VISION_MODEL` | `typesafe/jev-1.14`; any other OpenRouter vision model uses `ModelVision` |
 | `ARCHANGEL_FALLBACK_VISION_MODEL` | `openai/gpt-6-luna` (when vision misses, and the investigator). Must see images. |
 | `ARCHANGEL_RESEARCH_MODEL`, `ARCHANGEL_DEEP_RESEARCH_MODEL` | `perplexity/sonar-pro-search`, `perplexity/sonar-deep-research` (through `ARCHANGEL_RESEARCH_API_KEY` if set, else `OPENROUTER_API_KEY`; logged at start with a last-4 fingerprint; a spend-limit or credit refusal becomes an error quoting the provider, naming the key and pointing at the per-key limit) |
+| `ARCHANGEL_RESEARCH_FALLBACKS`, `ARCHANGEL_DEEP_RESEARCH_FALLBACKS`, `ARCHANGEL_RESEARCH_PROVIDERS` | unset: none. Comma-separated models tried in order when research is refused over credit or a limit; OpenRouter hosts research prefers, in order. The refusal's error carries the raw status and body and the key's `GET /key` state (`just research-key`). |
 | `ARCHANGEL_RESEARCH_API_KEY` | unset: research uses `OPENROUTER_API_KEY`. Set: its own OpenRouter key, so its spend limit is separate. |
 | `ARCHANGEL_RELAY_URL` | `http://localhost:8080` |
 | `ARCHANGEL_DEVICE` | unset: the one phone and the one PC connected to the relay. Set it (names, comma-separated) only to choose between several. |

@@ -93,6 +93,20 @@ def openrouter_api_key() -> str:
     return _required("OPENROUTER_API_KEY")
 
 
+def _list(name: str) -> list[str]:
+    return [item.strip() for item in os.environ.get(name, "").split(",") if item.strip()]
+
+
+def research_fallbacks(deep: bool) -> list[str]:
+    """Models tried, in order, when research is refused over credit or a spend limit (none: no fallback)."""
+    return _list("ARCHANGEL_DEEP_RESEARCH_FALLBACKS" if deep else "ARCHANGEL_RESEARCH_FALLBACKS")
+
+
+def research_providers() -> list[str]:
+    """OpenRouter hosts research tries, in order (none: the trusted list's order)."""
+    return _list("ARCHANGEL_RESEARCH_PROVIDERS")
+
+
 def research_api_key() -> tuple[str, str]:
     """The key research uses and the variable it came from: `ARCHANGEL_RESEARCH_API_KEY` if set (its own OpenRouter
     key, so its spend limit is separate), else the shared one."""

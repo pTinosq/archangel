@@ -6,8 +6,10 @@ agrees to the cost, its Deep Research (~4 minutes, ~60p, an 80k-character essay 
 
 import asyncio
 import ipaddress
+import json
+import re
 import socket
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from urllib.parse import urljoin, urlsplit
 
 import httpx
@@ -15,7 +17,8 @@ from pydantic_ai import Agent
 from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.models import Model
 
-from agent import activity, logs
+from agent import activity, config, logs
+from agent.config import OPENROUTER_URL
 from agent.messages import Image
 
 DEEP_TIMEOUT = 900  # seconds: it researches for minutes before answering at all
@@ -37,15 +40,21 @@ class Researcher:
         pictures: httpx.AsyncClient | None = None,
         resolve: Resolve | None = None,
         via: str = "",
+        fallbacks: Sequence[Model] = (),
+        deep_fallbacks: Sequence[Model] = (),
+        key: str = "",
+        http: httpx.AsyncClient | None = None,
     ):
         """`tavily`: from `tavily(key)`; None, no quick search. `pictures`: fetches images from any address the
         model picked, so it carries no credentials; `resolve` is a test seam for DNS.
-        `via`: which key and host the models call with (a fingerprint, never the key), for errors and the log."""
-        self._via = via
+        `via`: which key and host the models call with (a fingerprint, never the key), for errors and the log.
+        `fallbacks`: models tried in order when one is refused over credit or a limit. `key`: what research calls
+        with, to ask OpenRouter about it (never shown); `http`: a test seam for that."""
+        self._via, self._key, self._http = via, key, http
         self._pictures = pictures or httpx.AsyncClient(timeout=20)
         self._resolve = resolve or _resolve
-        self._research = Agent(model, name="research")
-        self._deep = Agent(deep, name="deep research")
+        self._research = [Agent(m, name="research") for m in (model, *fallbacks)]
+        self._deep = [Agent(m, name="deep research") for m in (deep, *deep_fallbacks)]
         self._tavily = tavily
 
     async def search(self, question: str) -> str:
@@ -108,34 +117,91 @@ class Researcher:
             return found
 
     async def research(self, question: str, deep: bool = False) -> str:
-        """A cited answer, in under a minute; `deep`, an exhaustive one, in minutes."""
-        try:
-            result = await logs.run(self._deep if deep else self._research, question)
-        except ModelHTTPError as error:
-            if hint := _billing(error, self._via):
-                raise RuntimeError(hint) from error
-            raise
-        # The text cites [1], [2]…; the sources come beside it, in order.
-        citations = (result.response.provider_details or {}).get("annotations", [])
-        urls = [c["url_citation"]["url"] for c in citations if c.get("type") == "url_citation"]
-        sources = "\n".join(f"[{n}] {url}" for n, url in enumerate(urls, 1))
-        return f"{result.output}\n\nSources:\n{sources}" if sources else result.output
+        """A cited answer, in under a minute; `deep`, an exhaustive one, in minutes. Refused over credit or a limit,
+        the next model in the fallback list is tried; when all are, the operator gets every refusal."""
+        refusals: list[str] = []
+        for agent in self._deep if deep else self._research:
+            try:
+                result = await logs.run(agent, question)
+            except ModelHTTPError as error:
+                if not _refused_over_credit(error):
+                    raise
+                body = _raw(error.body, self._key)
+                logs.log.warning("research model %s refused: HTTP %s %s", error.model_name, error.status_code, body)
+                refusals.append(f"{error.model_name}: HTTP {error.status_code}\n{body}")
+                continue
+            # The text cites [1], [2]…; the sources come beside it, in order.
+            citations = (result.response.provider_details or {}).get("annotations", [])
+            urls = [c["url_citation"]["url"] for c in citations if c.get("type") == "url_citation"]
+            sources = "\n".join(f"[{n}] {url}" for n, url in enumerate(urls, 1))
+            return f"{result.output}\n\nSources:\n{sources}" if sources else result.output
+        raise RuntimeError(await self._explain(refusals))
 
-
-def _billing(error: ModelHTTPError, via: str = "") -> str | None:
-    """OpenRouter's spend limit or credit running out is the operator's to fix, not a reason to retry. Says which key
-    was used and quotes the provider, since the key's own limit (not the account's credit) is the usual cause."""
-    text = f"{error.body}".lower()
-    if error.status_code == 402 or (error.status_code in (400, 403) and ("spend limit" in text or "credit" in text)):
-        provider = error.body.get("message") if isinstance(error.body, dict) else error.body
+    async def _explain(self, refusals: list[str]) -> str:
+        """What the operator needs: the provider's words as they came, the key's state at this moment, where to
+        change either."""
         return (
-            f"OpenRouter refused the research call (HTTP {error.status_code}): {provider}\n"
-            f"Used: {via or 'the OpenRouter key'}. Check that this key's own limit isn't zero or below the cost of "
-            "the request: limits are set per key at openrouter.ai/settings/keys and are separate from account "
-            "credit (openrouter.ai/settings/credits). If that isn't the key you expected, set "
-            "ARCHANGEL_RESEARCH_API_KEY (research only) or OPENROUTER_API_KEY. Retrying won't help until then."
+            f"OpenRouter refused the research call. Used: {self._via or 'the OpenRouter key'}.\n\n"
+            "Provider's answer, as received (keys removed):\n" + "\n\n".join(refusals) + "\n\n"
+            f"What OpenRouter says about the key now:\n{await key_status(self._http, self._key)}\n\n"
+            "If the remaining limit above is plenty, it isn't this key's limit: the text is from a layer behind "
+            "OpenRouter's key check (the model's host or a paid tool it bills), so try other models "
+            "(ARCHANGEL_RESEARCH_FALLBACKS, ARCHANGEL_DEEP_RESEARCH_FALLBACKS) or hosts (ARCHANGEL_RESEARCH_PROVIDERS). "
+            "Key limits are per key at openrouter.ai/settings/keys, separate from account credit "
+            "(openrouter.ai/settings/credits). `just research-key` shows the key's state any time."
         )
-    return None
+
+
+def _refused_over_credit(error: ModelHTTPError) -> bool:
+    """OpenRouter's 402, or a 400/403 naming a limit or credit: the operator's to fix, not a reason to retry."""
+    text = f"{error.body}".lower()
+    return error.status_code == 402 or (error.status_code in (400, 403) and ("limit" in text or "credit" in text))
+
+
+def _raw(body: object, key: str = "") -> str:
+    """The provider's body as it came, with only keys removed: the one in use and anything shaped like one."""
+    text = json.dumps(body, indent=2, default=str) if isinstance(body, dict | list) else str(body)
+    text = text.replace(key, "[key]") if key else text
+    return re.sub(r"sk-or-[A-Za-z0-9_-]+|Bearer\s+[A-Za-z0-9._~+/=-]{16,}", "[key]", text)
+
+
+KEY_FIELDS = (
+    *("label", "limit", "limit_remaining", "limit_reset", "usage", "usage_daily", "usage_weekly", "usage_monthly"),
+    *("include_byok_in_limit", "is_free_tier"),
+)
+
+
+async def key_status(http: httpx.AsyncClient | None, key: str) -> str:
+    """What OpenRouter's `GET /key` says about `key`: label, last 4 characters, limit and what remains, when it
+    resets, usage, and any budget it reports. Never raises; a failure is the answer."""
+    if not key:
+        return "(no key to ask about)"
+    client = http or httpx.AsyncClient(timeout=15)
+    try:
+        response = await client.get(f"{OPENROUTER_URL}/key", headers={"Authorization": f"Bearer {key}"})
+    except httpx.HTTPError as error:
+        return f"couldn't ask OpenRouter: {error!r}"
+    finally:
+        if not http:
+            await client.aclose()
+    if response.status_code != 200:
+        return f"GET /key: HTTP {response.status_code} {_raw(response.text, key)}"
+    try:
+        data = response.json()["data"]
+    except (ValueError, KeyError, TypeError):
+        return f"GET /key: unexpected answer: {_raw(response.text, key)}"
+    shown = {k: data[k] for k in KEY_FIELDS if k in data}
+    shown |= {k: v for k, v in data.items() if "budget" in k}  # named differently over time: show whatever it has
+    lines = [f"key: …{key[-4:]}", *(f"{k}: {_raw(v, key)}" for k, v in shown.items())]
+    if data.get("limit") is not None and data.get("usage_daily") is not None:
+        lines.append(f"usage_daily vs limit: {data['usage_daily']} of {data['limit']}")
+    return "\n".join(lines)
+
+
+def _check() -> None:
+    """`just research-key`: what OpenRouter says about the key research uses, right now."""
+    print(config.research_via())
+    print(asyncio.run(key_status(None, config.research_api_key()[0])))
 
 
 def tavily(key: str) -> httpx.AsyncClient:
@@ -188,3 +254,7 @@ async def _fetch(client: httpx.AsyncClient, resolve: Resolve, url: str) -> Image
                     return None
         return Image(data, kind) if (kind := _kind(data)) else None
     return None
+
+
+if __name__ == "__main__":
+    _check()

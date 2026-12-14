@@ -8,7 +8,8 @@ from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.models.function import FunctionModel
 
 from agent import activity, config
-from agent.research import TAVILY, Researcher
+from agent.models import TRUSTED, openrouter
+from agent.research import TAVILY, Researcher, key_status
 
 ESSAY = FunctionModel(
     lambda messages, info: ModelResponse(
@@ -40,20 +41,99 @@ def test_a_spent_limit_is_explained_to_the_operator(status):
     body = {"message": "This API key's spend limit does not cover another paid tool call in this request."}
     researcher = Researcher(_refused(status, body), _refused(status, body), None)
     for deep in (False, True):
-        with pytest.raises(RuntimeError, match="OPENROUTER_API_KEY"):
+        with pytest.raises(RuntimeError, match="spend limit does not cover"):
             asyncio.run(researcher.research("q", deep=deep))
 
 
-def test_the_spend_limit_error_quotes_the_provider_and_names_the_key():
-    body = {"message": "This API key's spend limit does not cover another paid tool call in this request."}
-    via = "ARCHANGEL_RESEARCH_API_KEY (…wxyz) at https://openrouter.ai/api/v1"
-    researcher = Researcher(_refused(400, body), ESSAY, None, via=via)
+KEY = "sk-or-v1-0123456789abcdefWXYZ"
+BODY = {
+    "error": {
+        "message": "This API key's spend limit does not cover another paid tool call in this request.",
+        "code": 400,
+        "metadata": {"provider_name": "perplexity", "raw": f"rejected {KEY}"},
+    }
+}
+
+
+def _openrouter(key_data: dict | None = None, status: int = 200) -> httpx.AsyncClient:
+    seen = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        assert request.url.path.endswith("/key") and request.headers["Authorization"] == f"Bearer {KEY}"
+        return httpx.Response(status, json={"data": key_data} if key_data is not None else {"error": "no"})
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    client.seen = seen  # type: ignore[attr-defined]
+    return client
+
+
+def test_the_refusal_shows_the_raw_body_status_the_key_state_and_hides_only_keys():
+    via = "ARCHANGEL_RESEARCH_API_KEY (…WXYZ) at https://openrouter.ai/api/v1"
+    key_data = {
+        "label": "sk-or-v1-012...WXYZ", "limit": 500, "limit_remaining": 480.5, "limit_reset": "monthly",
+        "usage": 19.5, "usage_daily": 1.5, "effective_budget": 480.5,
+    }  # fmt: skip
+    http = _openrouter(key_data)
+    researcher = Researcher(_refused(400, BODY), ESSAY, None, via=via, key=KEY, http=http)
     with pytest.raises(RuntimeError) as raised:
         asyncio.run(researcher.research("q"))
     text = str(raised.value)
-    assert body["message"] in text
-    assert via in text
-    assert "openrouter.ai/settings/keys" in text and "separate from account credit" in text
+    assert "HTTP 400" in text and "spend limit does not cover another paid tool call" in text
+    assert '"provider_name": "perplexity"' in text  # everything else in the body stays
+    assert KEY not in text and "[key]" in text
+    assert "limit_remaining: 480.5" in text and "limit_reset: monthly" in text and "effective_budget: 480.5" in text
+    assert "usage_daily vs limit: 1.5 of 500" in text and "key: …WXYZ" in text
+    assert via in text and "ARCHANGEL_RESEARCH_FALLBACKS" in text and "openrouter.ai/settings/keys" in text
+    assert len(http.seen) == 1
+
+
+def test_a_failing_key_lookup_is_reported_not_raised():
+    assert "HTTP 401" in asyncio.run(key_status(_openrouter(None, 401), KEY))
+    assert KEY not in asyncio.run(key_status(_openrouter(None, 401), KEY))
+
+
+def test_a_refused_model_falls_back_to_the_next_in_order():
+    for deep in (False, True):
+        researcher = Researcher(
+            _refused(400, BODY), _refused(402, BODY), None,
+            fallbacks=[_refused(400, BODY), ESSAY], deep_fallbacks=[ESSAY], key=KEY, http=_openrouter({}),
+        )  # fmt: skip
+        assert asyncio.run(researcher.research("q", deep=deep)) == RESEARCH
+
+
+def test_every_refusal_is_reported_when_all_models_refuse():
+    other = {"message": "Insufficient credits"}
+    researcher = Researcher(
+        _refused(400, BODY), ESSAY, None, fallbacks=[_refused(402, other)], key=KEY, http=_openrouter({})
+    )
+    with pytest.raises(RuntimeError) as raised:
+        asyncio.run(researcher.research("q"))
+    text = str(raised.value)
+    assert "HTTP 400" in text and "HTTP 402" in text and "Insufficient credits" in text
+
+
+def test_other_errors_do_not_fall_back():
+    researcher = Researcher(_refused(500, "boom"), ESSAY, None, fallbacks=[ESSAY])
+    with pytest.raises(ModelHTTPError):
+        asyncio.run(researcher.research("q"))
+
+
+def test_fallbacks_and_providers_come_from_the_environment(monkeypatch):
+    assert config.research_fallbacks(False) == [] and config.research_providers() == []
+    monkeypatch.setenv("ARCHANGEL_RESEARCH_FALLBACKS", " a/one, b/two ,")
+    monkeypatch.setenv("ARCHANGEL_DEEP_RESEARCH_FALLBACKS", "c/three")
+    monkeypatch.setenv("ARCHANGEL_RESEARCH_PROVIDERS", "perplexity,openai")
+    assert config.research_fallbacks(False) == ["a/one", "b/two"]
+    assert config.research_fallbacks(True) == ["c/three"]
+    assert config.research_providers() == ["perplexity", "openai"]
+
+
+def test_a_provider_order_replaces_the_trusted_order(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "k" * 20)
+    routing = openrouter("x/y", providers=["perplexity"]).settings["openrouter_provider"]
+    assert routing["order"] == ["perplexity"] and set(routing["only"]) >= {"perplexity", *TRUSTED}
+    assert openrouter("x/y").settings["openrouter_provider"]["order"] == TRUSTED
 
 
 def test_research_uses_its_own_key_when_set(monkeypatch):
