@@ -111,6 +111,8 @@ The pilot never handles coordinates: it describes what to tap, vision finds the 
 | `ARCHANGEL_MODEL` | `anthropic/claude-sonnet-5.5` (orchestrator, pilot, guard) |
 | `ARCHANGEL_VISION_MODEL` | `typesafe/jev-1.14`; any other OpenRouter vision model uses `ModelVision` |
 | `ARCHANGEL_FALLBACK_VISION_MODEL` | `openai/gpt-6-luna` (when vision misses, and the investigator). Must see images. |
+| `ARCHANGEL_RESEARCH_MODEL`, `ARCHANGEL_DEEP_RESEARCH_MODEL` | `perplexity/sonar-pro-search`, `perplexity/sonar-deep-research` (through `ARCHANGEL_RESEARCH_API_KEY` if set, else `OPENROUTER_API_KEY`; logged at start with a last-4 fingerprint; a spend-limit or credit refusal becomes an error quoting the provider, naming the key and pointing at the per-key limit) |
+| `ARCHANGEL_RESEARCH_API_KEY` | unset: research uses `OPENROUTER_API_KEY`. Set: its own OpenRouter key, so its spend limit is separate. |
 | `ARCHANGEL_RELAY_URL` | `http://localhost:8080` |
 | `ARCHANGEL_DEVICE` | unset: the one phone and the one PC connected to the relay. Set it (names, comma-separated) only to choose between several. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_NUMBER`, `ARCHANGEL_PHONE` | unset: no sms or calls. Set: texts and calls with the owner's mobile (`ARCHANGEL_PHONE`, `+44…`) via Archangel's number. Deployed only: Twilio needs the public URL (`RAILWAY_PUBLIC_DOMAIN`, or `ARCHANGEL_PUBLIC_URL`). |

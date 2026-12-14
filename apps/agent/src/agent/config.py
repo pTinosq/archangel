@@ -7,12 +7,23 @@ from agent.channels.twilio import Account
 DEFAULT_MODEL = "anthropic/claude-sonnet-5.5"
 DEFAULT_VISION_MODEL = "typesafe/jev-1.14"
 DEFAULT_FALLBACK_VISION_MODEL = "openai/gpt-6-luna"
+DEFAULT_RESEARCH_MODEL = "perplexity/sonar-pro-search"
+DEFAULT_DEEP_RESEARCH_MODEL = "perplexity/sonar-deep-research"
+OPENROUTER_URL = "https://openrouter.ai/api/v1"  # where every model call goes (Pydantic AI's OpenRouter provider)
 DEFAULT_RELAY_URL = "http://localhost:8080"
 DEFAULT_PORT = 8765
 
 
 def model() -> str:
     return os.environ.get("ARCHANGEL_MODEL", DEFAULT_MODEL)
+
+
+def research_model() -> str:
+    return os.environ.get("ARCHANGEL_RESEARCH_MODEL", DEFAULT_RESEARCH_MODEL)
+
+
+def deep_research_model() -> str:
+    return os.environ.get("ARCHANGEL_DEEP_RESEARCH_MODEL", DEFAULT_DEEP_RESEARCH_MODEL)
 
 
 def vision_model() -> str:
@@ -80,6 +91,25 @@ def github_token() -> str | None:
 
 def openrouter_api_key() -> str:
     return _required("OPENROUTER_API_KEY")
+
+
+def research_api_key() -> tuple[str, str]:
+    """The key research uses and the variable it came from: `ARCHANGEL_RESEARCH_API_KEY` if set (its own OpenRouter
+    key, so its spend limit is separate), else the shared one."""
+    if key := os.environ.get("ARCHANGEL_RESEARCH_API_KEY"):
+        return key, "ARCHANGEL_RESEARCH_API_KEY"
+    return openrouter_api_key(), "OPENROUTER_API_KEY"
+
+
+def key_fingerprint(key: str) -> str:
+    """Enough to tell keys apart, never enough to use one: the last 4 characters, of a key long enough to hide the rest."""
+    return f"…{key[-4:]}" if len(key) >= 16 else "(short key)"
+
+
+def research_via() -> str:
+    """Which key research calls with, safe to log and show: the variable, a fingerprint, the host."""
+    key, source = research_api_key()
+    return f"{source} ({key_fingerprint(key)}) at {OPENROUTER_URL}"
 
 
 def relay_token() -> str:

@@ -28,7 +28,7 @@ from agent.devices.relay import Device
 from agent.devices.vision import FallbackVision, ModelVision, create_vision
 from agent.prompts import Prompts
 from agent.reports import Reporter
-from agent.research import DEEP, DEEP_TIMEOUT, RESEARCH, Researcher, tavily
+from agent.research import DEEP_TIMEOUT, Researcher, tavily
 from agent.schedule import Schedule
 from agent.store import DATA, Store, Task
 from agent.styles import Styles
@@ -67,7 +67,15 @@ def main() -> None:
         ModelInvestigator(fallback, prompts.live("investigator")),
     )
     search = (key := config.tavily_api_key()) and tavily(key)
-    researcher = Researcher(openrouter(RESEARCH), openrouter(DEEP, DEEP_TIMEOUT), search)
+    research_key, _ = config.research_api_key()
+    via = config.research_via()
+    logs.log.info("research uses %s", via)  # so it's plain whether it's the key the operator expects
+    researcher = Researcher(
+        openrouter(config.research_model(), api_key=research_key),
+        openrouter(config.deep_research_model(), DEEP_TIMEOUT, api_key=research_key),
+        search,
+        via=via,
+    )
     site = config.public_url() or f"http://127.0.0.1:{config.port()}"
     connectors = Connectors(store, site, DATA)
     tools = Tools(store)

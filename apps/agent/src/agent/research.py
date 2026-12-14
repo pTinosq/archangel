@@ -12,13 +12,12 @@ from urllib.parse import urljoin, urlsplit
 
 import httpx
 from pydantic_ai import Agent
+from pydantic_ai.exceptions import ModelHTTPError
 from pydantic_ai.models import Model
 
 from agent import activity, logs
 from agent.messages import Image
 
-RESEARCH = "perplexity/sonar-pro-search"
-DEEP = "perplexity/sonar-deep-research"
 DEEP_TIMEOUT = 900  # seconds: it researches for minutes before answering at all
 TAVILY = "https://api.tavily.com"
 PAGE_CHARACTERS = 30_000  # a long page's first part: where lists and answers usually are
@@ -37,9 +36,12 @@ class Researcher:
         tavily: httpx.AsyncClient | None,
         pictures: httpx.AsyncClient | None = None,
         resolve: Resolve | None = None,
+        via: str = "",
     ):
         """`tavily`: from `tavily(key)`; None, no quick search. `pictures`: fetches images from any address the
-        model picked, so it carries no credentials; `resolve` is a test seam for DNS."""
+        model picked, so it carries no credentials; `resolve` is a test seam for DNS.
+        `via`: which key and host the models call with (a fingerprint, never the key), for errors and the log."""
+        self._via = via
         self._pictures = pictures or httpx.AsyncClient(timeout=20)
         self._resolve = resolve or _resolve
         self._research = Agent(model, name="research")
@@ -107,12 +109,33 @@ class Researcher:
 
     async def research(self, question: str, deep: bool = False) -> str:
         """A cited answer, in under a minute; `deep`, an exhaustive one, in minutes."""
-        result = await logs.run(self._deep if deep else self._research, question)
+        try:
+            result = await logs.run(self._deep if deep else self._research, question)
+        except ModelHTTPError as error:
+            if hint := _billing(error, self._via):
+                raise RuntimeError(hint) from error
+            raise
         # The text cites [1], [2]…; the sources come beside it, in order.
         citations = (result.response.provider_details or {}).get("annotations", [])
         urls = [c["url_citation"]["url"] for c in citations if c.get("type") == "url_citation"]
         sources = "\n".join(f"[{n}] {url}" for n, url in enumerate(urls, 1))
         return f"{result.output}\n\nSources:\n{sources}" if sources else result.output
+
+
+def _billing(error: ModelHTTPError, via: str = "") -> str | None:
+    """OpenRouter's spend limit or credit running out is the operator's to fix, not a reason to retry. Says which key
+    was used and quotes the provider, since the key's own limit (not the account's credit) is the usual cause."""
+    text = f"{error.body}".lower()
+    if error.status_code == 402 or (error.status_code in (400, 403) and ("spend limit" in text or "credit" in text)):
+        provider = error.body.get("message") if isinstance(error.body, dict) else error.body
+        return (
+            f"OpenRouter refused the research call (HTTP {error.status_code}): {provider}\n"
+            f"Used: {via or 'the OpenRouter key'}. Check that this key's own limit isn't zero or below the cost of "
+            "the request: limits are set per key at openrouter.ai/settings/keys and are separate from account "
+            "credit (openrouter.ai/settings/credits). If that isn't the key you expected, set "
+            "ARCHANGEL_RESEARCH_API_KEY (research only) or OPENROUTER_API_KEY. Retrying won't help until then."
+        )
+    return None
 
 
 def tavily(key: str) -> httpx.AsyncClient:
