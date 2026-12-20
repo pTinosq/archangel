@@ -4,6 +4,7 @@ import httpx
 from fakes import FakeHelper, FakePilot, FakeReporter, FakeResearcher, threads
 from pydantic_ai import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
+from pydantic_ai.models.test import TestModel
 from test_panel import Panel
 
 from agent.channels.login import GitHub
@@ -23,7 +24,7 @@ def researcher(handler, resolve=None, tavily=None) -> Researcher:
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     found = httpx.AsyncClient(transport=httpx.MockTransport(tavily)) if tavily else None
-    return Researcher(None, None, found, client, resolve or public)  # type: ignore[arg-type]
+    return Researcher(TestModel(), TestModel(), found, client, resolve or public)
 
 
 def test_a_report_shows_only_pictures_it_has_and_drops_other_images():
