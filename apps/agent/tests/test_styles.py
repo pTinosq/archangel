@@ -1,19 +1,13 @@
 import asyncio
 
 import pytest
-from fakes import FakeChannel, FakeConnectors, FakeHelper, FakePilot, FakeReporter, FakeResearcher, devices, threads
-from pydantic_ai.models.function import FunctionModel
+from fakes import FakeChannel, an_orchestrator
 
 from agent.events import OwnerMessage
-from agent.gateway import Gateway
-from agent.location import Whereabouts
 from agent.messages import Message, Text
-from agent.orchestrator import Orchestrator
 from agent.prompts import Prompts
 from agent.styles import Audience, Style, Styles, parse
-from agent.tasks import Tasks
 from agent.twin.graph import Graph
-from agent.web import Web
 from test_orchestrator import say
 
 
@@ -245,19 +239,7 @@ def test_the_orchestrator_is_given_the_style_for_where_its_reply_goes(store):
         return say("ok")
 
     channels = FakeChannel("sms"), FakeChannel("voice")
-    tasks = Tasks(store, {"phone": FakePilot()}, FakeResearcher(), FakeReporter(), FakeHelper())
-    orchestrator = Orchestrator(
-        FunctionModel(model),
-        store,
-        tasks,
-        Gateway(list(channels), store),
-        FakeResearcher(),
-        FakeConnectors(),
-        devices(),
-        Whereabouts(store, Web(), None),
-        threads(store),
-        styles=Styles(),
-    )
+    orchestrator = an_orchestrator(store, model, *channels)
     for channel in channels:
         asyncio.run(orchestrator.handle(OwnerMessage(Message(channel.owner, (Text("hi"),)))))
 

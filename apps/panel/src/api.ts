@@ -1,5 +1,7 @@
-// The agent's control panel API (apps/agent/src/agent/channels/panel.py).
+// The agent's control panel API (apps/agent/src/agent/channels/panel.py). Fields are the Python side's, snake_case.
 
+/** Where a task's or job's updates go: a channel ("sms"), and who on it. */
+export type Address = { channel: string; id: string };
 export type Task = {
   id: number;
   goal: string;
@@ -11,7 +13,7 @@ export type Task = {
   status: string;
   open: boolean;
   report: string;
-  reportTo: string;
+  report_to: Address;
   /** The conversation thread that started it. */
   thread: number | null;
 };
@@ -28,7 +30,7 @@ export type Job = {
   every: string;
   /** What its run last noted ("Still 3 of 7"); "" if nothing. */
   progress: string;
-  reportTo: string;
+  report_to: Address;
   thread: number | null;
 };
 export type Step = { id: number; time: number; text: string; screen: string | null };
@@ -57,19 +59,19 @@ export type Thread = {
   /** The thread it carries on from, once that one was full. */
   continues: number | null;
 };
-export type ThreadDetail = Thread & { lines: Line[]; tasks: Task[] };
+/** What was said in a thread, and its tasks. */
+export type ThreadDetail = { lines: Line[]; tasks: Task[] };
 // Writing styles are prompts too ("style discord"); `about` says who one is for, which only its file sets.
-export type Prompt = { name: string; text: string; default: string; edited: boolean; about: string };
+export type Prompt = { name: string; text: string; default: string; about: string };
 /** One the Connectors page offers: what the owner enters to set it up, and where to get it. */
 export type Service = { kind: string; title: string; needs: string[]; help: string };
 export type Connector = {
   name: string;
-  kind: string;
   title: string;
   account: string;
   /** "work", "personal": the agents choose accounts by it. */
   profile: string;
-  signedIn: boolean;
+  signed_in: boolean;
 };
 /** A quick tool (live data the orchestrator answers from): on or off, and what it needs. A secret's value never
  * comes back: `set` says whether it's there. */
@@ -167,8 +169,6 @@ export type RoadmapDoc = { milestones: RoadmapMilestone[] };
 export type Version = { commit: string; message: string; started: number };
 /** A picture the owner attaches in the chat: base64 data, and a type every model reads. */
 export type Picture = { data: string; media_type: string };
-/** Where to send the owner to sign in; null if they still are. */
-export type SignIn = { signIn: string | null };
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
   const response = await fetch(`/api${path}`, {
@@ -201,9 +201,10 @@ export const api = {
   editPrompt: (name: string, text: string) => call<Prompt>("PUT", `/prompts/${name}`, { text }),
   resetPrompt: (name: string) => call<Prompt>("DELETE", `/prompts/${name}`),
   connectors: () => call<{ services: Service[]; connectors: Connector[] }>("GET", "/connectors"),
+  /** Adding and signing in answer where to send the owner to sign in; null if they still are. */
   addConnector: (kind: string, settings: Record<string, string>, profile: string) =>
-    call<SignIn>("POST", "/connectors", { kind, settings, profile }),
-  signIn: (name: string) => call<SignIn>("POST", `/connectors/${name}/sign-in`),
+    call<string | null>("POST", "/connectors", { kind, settings, profile }),
+  signIn: (name: string) => call<string | null>("POST", `/connectors/${name}/sign-in`),
   removeConnector: (name: string) => call<null>("DELETE", `/connectors/${name}`),
   tools: () => call<QuickTool[]>("GET", "/tools"),
   /** Only what's given changes; an empty setting clears it. */

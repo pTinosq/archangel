@@ -1,16 +1,7 @@
 import asyncio
 
 import pytest
-from fakes import (
-    FakeChannel,
-    FakeConnectors,
-    FakeHelper,
-    FakePilot,
-    FakeReporter,
-    FakeResearcher,
-    devices,
-    threads,
-)
+from fakes import FakeChannel, FakeHelper, FakePilot, FakeReporter, FakeResearcher, an_orchestrator
 from pydantic_ai import (
     ModelResponse,
     TextPart,
@@ -18,16 +9,12 @@ from pydantic_ai import (
     ToolReturnPart,
     UserPromptPart,
 )
-from pydantic_ai.models.function import FunctionModel
 
 from agent import activity, background
 from agent.gateway import Gateway
-from agent.location import Whereabouts
-from agent.orchestrator import Orchestrator
 from agent.runs import Outcome
 from agent.store import Status
 from agent.tasks import Tasks
-from agent.web import Web
 
 
 def hops():
@@ -110,17 +97,7 @@ def test_one_request_can_be_followed_through_its_task_and_back(store):
         FakeReporter(),
         FakeHelper(),
     )
-    orchestrator = Orchestrator(
-        FunctionModel(model),
-        store,
-        tasks,
-        gateway,
-        FakeResearcher(),
-        FakeConnectors(),
-        devices(),
-        Whereabouts(store, Web(), None),
-        threads(store),
-    )
+    orchestrator = an_orchestrator(store, model, tasks=tasks, gateway=gateway)
 
     async def main():
         await gateway.run(orchestrator.handle)

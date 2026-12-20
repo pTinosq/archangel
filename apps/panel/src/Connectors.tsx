@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api, type Connector, type Service, type SignIn } from "./api";
+import { api, type Connector, type Service } from "./api";
 import { QuickTools } from "./QuickTools";
 
 const LABELS: Record<string, string> = { client_id: "Client ID", client_secret: "Client secret", url: "Address" };
@@ -23,11 +23,11 @@ export function Connectors() {
   }, []);
 
   // Signing in happens on the service's own site, which sends the owner back to Archangel.
-  const signIn = (starting: Promise<SignIn>) => {
+  const signIn = (starting: Promise<string | null>) => {
     setError("");
     setBusy(true);
     starting
-      .then(({ signIn }) => (signIn ? location.assign(signIn) : load().then(() => setBusy(false))))
+      .then((url) => (url ? location.assign(url) : load().then(() => setBusy(false))))
       .catch((e: Error) => {
         setError(e.message);
         setBusy(false);
@@ -58,16 +58,16 @@ export function Connectors() {
                     <div>
                       <strong>{c.title}</strong> {c.account && <span className="quiet">{c.account}</span>}
                     </div>
-                    <span className={`status ${c.signedIn ? "done" : "needs-answer"}`}>
-                      {c.signedIn ? "connected" : "needs sign-in"}
+                    <span className={`status ${c.signed_in ? "done" : "needs-answer"}`}>
+                      {c.signed_in ? "connected" : "needs sign-in"}
                     </span>
                     <div className="actions">
                       <button
-                        className={c.signedIn ? "" : "approve"}
+                        className={c.signed_in ? "" : "approve"}
                         disabled={busy}
                         onClick={() => signIn(api.signIn(c.name))}
                       >
-                        {c.signedIn ? "Reconnect" : "Sign in"}
+                        {c.signed_in ? "Reconnect" : "Sign in"}
                       </button>
                       <button onClick={() => api.removeConnector(c.name).then(load)}>Remove</button>
                     </div>

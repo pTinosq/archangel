@@ -58,7 +58,7 @@ function Scheduled() {
             {job.progress && <div className="quiet">{job.progress}</div>}
             <div className="meta">
               {job.every && <span className="status repeats" title={`cron: ${job.every}`}>repeats</span>}
-              <span className="quiet">via {job.reportTo}</span>
+              <span className="quiet">via {job.report_to.channel}</span>
               {job.thread && <Link to={`/threads/${job.thread}`}>#{job.thread}</Link>}
               <button data-sound="decline" disabled={cancelling.includes(job.id)} onClick={() => cancel(job)}>
                 {cancelling.includes(job.id) ? "Cancelling" : "Cancel"}
@@ -99,7 +99,7 @@ function TaskDetail({ task }: { task: Task }) {
           #{task.id} {task.goal}
         </h2>
         <p>
-          <Status task={task} /> <span className="quiet">reports via {task.reportTo}</span>
+          <Status task={task} /> <span className="quiet">reports via {task.report_to.channel}</span>
           {task.thread && <Link to={`/threads/${task.thread}`}>thread #{task.thread}</Link>}
         </p>
         {task.page && <Report task={task} />}

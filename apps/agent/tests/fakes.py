@@ -239,3 +239,51 @@ class FakeCoder:
     async def merge(self, pr: int) -> str:
         self.merged.append(pr)
         return f"Merged PR #{pr}."
+
+
+class FakeTwin:
+    """A context twin that knows nothing, and finds nothing in what's said."""
+
+    @property
+    def tools(self) -> pydantic_ai.FunctionToolset:
+        return pydantic_ai.FunctionToolset()
+
+    def root(self) -> str:
+        return ""
+
+    async def hear(self, said: str) -> str:
+        return ""
+
+    def remember(self, what: str) -> None:
+        pass
+
+
+def an_orchestrator(store: Store, respond, *channels: Channel, **given):
+    """An orchestrator on `FunctionModel(respond)`, talking over `channels`; fakes for every part not `given` (by the
+    parameter's name)."""
+    from pydantic_ai.models.function import FunctionModel
+
+    from agent.gateway import Gateway
+    from agent.location import Whereabouts
+    from agent.orchestrator import Orchestrator
+    from agent.schedule import Schedule
+    from agent.styles import Styles
+    from agent.tasks import Tasks
+    from agent.tools import Tools
+    from agent.web import Web
+
+    fakes = {
+        "tasks": lambda: Tasks(store, {"phone": FakePilot()}, FakeResearcher(), FakeReporter(), FakeHelper()),
+        "gateway": lambda: Gateway(list(channels), store),
+        "researcher": FakeResearcher,
+        "connectors": FakeConnectors,
+        "devices": devices,
+        "whereabouts": lambda: Whereabouts(store, Web(), None),
+        "threads": lambda: threads(store),
+        "twin": FakeTwin,
+        "schedule": lambda: Schedule(store.db),
+        "tools": lambda: Tools(store, kinds=[]),
+        "styles": Styles,
+    }
+    made = {name: make() for name, make in fakes.items() if name not in given}
+    return Orchestrator(FunctionModel(respond), store, **made, **given)

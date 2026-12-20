@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type Prompt } from "./api";
 
 const STYLE = "style "; // the writing styles' names among the prompts
+const edited = (prompt: Prompt) => prompt.text !== prompt.default;
 
 export function Prompts() {
   const [prompts, setPrompts] = useState<Prompt[]>([]);
@@ -22,7 +23,7 @@ export function Prompts() {
     <ul>
       {shown.map((p) => (
         <li key={p.name} className={p.name === selected ? "selected" : ""} onClick={() => setSelected(p.name)}>
-          {p.name.replace(STYLE, "")} {p.edited && <span className="quiet">· edited</span>}
+          {p.name.replace(STYLE, "")} {edited(p) && <span className="quiet">· edited</span>}
         </li>
       ))}
     </ul>
@@ -51,7 +52,7 @@ export function Prompts() {
               <button disabled={!unsaved} onClick={() => setDraft(prompt.text)}>
                 Discard changes
               </button>
-              <button disabled={!prompt.edited} onClick={() => api.resetPrompt(prompt.name).then(saved)}>
+              <button disabled={!edited(prompt)} onClick={() => api.resetPrompt(prompt.name).then(saved)}>
                 Reset to default
               </button>
             </div>
