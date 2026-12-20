@@ -1,0 +1,23 @@
+.env
+CLAUDE.local.md
+.DS_Store
+.idea/
+
+# Android
+build/
+.gradle/
+.kotlin/
+local.properties
+*.iml
+
+# Python
+.venv/
+__pycache__/
+.pytest_cache/
+
+# Dev output
+screenshot.jpg
+logs/
+
+# Agent state
+data/

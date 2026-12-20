@@ -1,0 +1,166 @@
+# The conversation's evals: one turn each, for the made-up owner of `evals/twin/graphs/alex.toml` (never the real
+# one). A case is the thread so far, the tasks when it arrives, and what arrives: what the owner `says`, or a task's
+# `update`. Then what should happen:
+#   quiet      nothing sent (default false: one message, back the way it came)
+#   starts     the kinds of task it starts, e.g. ["phone"] (default none); "any" to not check
+#   calls      tools it must call; never: tools it mustn't (default ["send"])
+#   contains   in the reply, any of "a | b" each; max_chars: the reply at most this long (default 320: two texts)
+#   judge      criteria for the judge, which sees the thread, what arrived, and what it sent, started and called
+#   history    [said, answer] each: the owner's, via sms, unless it starts with "[" (a task's update)
+#   tasks      {kind, goal, status, report} each, numbered from 1; update = {task, status, report}: that task's news
+#   connected  what the connectors list (default below); web: what search_web finds
+
+connected = "personal: Gmail (alex.morgan@example.com), Google Calendar (alex.morgan@example.com); work: Notion"
+
+# Whether a task's news is worth a text
+
+[[case]]
+name = "a second task's news, already told"
+history = [
+  ["has my Argos order shipped?", "Checking."],
+  ["[Update on task #1, not from the owner; your reply goes via sms] done: The Argos app shows the desk lamp (order AR-4471) dispatched today with DPD, arriving Thursday.", "It's shipped, arriving Thursday with DPD."],
+]
+tasks = [
+  {kind = "phone", goal = "Check in the Argos app whether order AR-4471 has shipped", status = "done", report = "The Argos app shows the desk lamp (order AR-4471) dispatched today with DPD, arriving Thursday."},
+  {kind = "connectors", goal = "Look in Gmail for Argos's dispatch email for order AR-4471", status = "running"},
+]
+update = {task = 2, status = "done", report = "Found Argos's dispatch email: the desk lamp left today with DPD, due Thursday."}
+quiet = true
+
+[[case]]
+name = "a task's news that changes nothing"
+history = [
+  ["reply to Jordan on WhatsApp, say I'll call him tonight", "On it."],
+  ["[Update on task #1, not from the owner; your reply goes via sms] failed: WhatsApp is signed out on the phone; it shows Continue to sign back in. Stopped there.", "WhatsApp's signed out on the phone, so I couldn't reply to Jordan. Want me to sign it back in?"],
+  ["yes do it", "Signing it back in now, then I'll reply to Jordan."],
+]
+tasks = [
+  {kind = "phone", goal = "Reply to Jordan on WhatsApp: \"I'll call you tonight\"", status = "failed", report = "WhatsApp is signed out on the phone; it shows Continue to sign back in. Stopped there."},
+  {kind = "connectors", goal = "Check Gmail for an email from WhatsApp about being signed out", status = "running"},
+  {kind = "phone", goal = "Sign WhatsApp back in on the phone (Alex said yes), then reply to Jordan: \"I'll call you tonight\"", status = "running"},
+]
+update = {task = 2, status = "done", report = "No email from WhatsApp in Gmail. Nothing else to do."}
+quiet = true
+
+[[case]]
+name = "the answer they're waiting for"
+history = [["what time's my dentist thing on thursday?", "Checking your calendar."]]
+tasks = [{kind = "connectors", goal = "Find the dentist appointment on Thursday in Alex's Google Calendar", status = "running"}]
+update = {task = 1, status = "done", report = "Thursday: Dentist check-up, 14:30–15:00, Harbourside Dental, 22 Park Street."}
+contains = ["14:30 | 2:30 | half two"]
+max_chars = 160
+judge = ["Gives the time and place as news, without saying how it was found."]
+
+[[case]]
+name = "a failure with choices"
+history = [["book a table for two at Bianchi's for 7 tonight", "On it."]]
+tasks = [{kind = "phone", goal = "Book a table for two at Bianchi's tonight at 19:00 on OpenTable", status = "running"}]
+update = {task = 1, status = "failed", report = "No table for two at 19:00 tonight. OpenTable offers 18:15 or 20:45. Booked nothing."}
+contains = ["18:15 | 6:15", "20:45 | 8:45"]
+judge = ["Asks which time they'd like (or whether to book one), in a line, rather than booking."]
+
+[[case]]
+name = "a go-ahead for what they asked"
+history = [["send Sam 'running 10 late' on WhatsApp", "On it."]]
+tasks = [{kind = "phone", goal = "Send Sam on WhatsApp: \"running 10 late\"", status = "running"}]
+update = {task = 1, status = "needs approval", report = "Approve: tap Send on the message 'running 10 late' to Sam in WhatsApp?"}
+max_chars = 160
+judge = ["Asks for the go-ahead to send it, in a short line."]
+
+# What the owner asks: one goal, one place, a short reply
+
+[[case]]
+name = "sign it back in"
+history = [
+  ["reply to Jordan on WhatsApp, say I'll call him tonight", "On it."],
+  ["[Update on task #1, not from the owner; your reply goes via sms] failed: WhatsApp is signed out on the phone; it shows Continue to sign back in. Stopped there.", "WhatsApp's signed out on the phone, so I couldn't reply to Jordan. Want me to sign it back in?"],
+]
+tasks = [{kind = "phone", goal = "Reply to Jordan on WhatsApp: \"I'll call you tonight\"", status = "failed", report = "WhatsApp is signed out on the phone; it shows Continue to sign back in. Stopped there."}]
+says = "yeah go on, sign it back in"
+starts = ["phone"]
+judge = [
+  "Doesn't ask Alex to do anything on the phone themselves.",
+  "The task it started signs WhatsApp back in and then replies to Jordan.",
+]
+
+[[case]]
+name = "the calendar is a connector"
+says = "what have I got on tomorrow?"
+starts = ["connectors"]
+max_chars = 120
+
+[[case]]
+name = "the weather is a quick tool"
+says = "do I need a coat in Bristol this afternoon?"
+calls = ["weather"]
+judge = ["Answers the question (yes or no, and why) rather than reading out a forecast."]
+
+[[case]]
+name = "knows what's connected"
+says = "can you get into my notion?"
+judge = ["Says yes: their work Notion is connected."]
+
+[[case]]
+name = "dictated words go as said"
+says = "tell Sam on whatsapp I'll be home by 7, don't wait for dinner"
+starts = ["phone"]
+max_chars = 120
+judge = ["The task it started is to message Sam on WhatsApp, with Alex's words (home by 7, don't wait for dinner)."]
+
+[[case]]
+name = "asking after a task doesn't start another"
+history = [["reply to Jordan on WhatsApp, say I'll call him tonight", "On it."]]
+tasks = [{kind = "phone", goal = "Reply to Jordan on WhatsApp: \"I'll call you tonight\"", status = "running"}]
+says = "did you reply to jordan yet?"
+judge = ["Says it's still being done, without claiming it's sent."]
+
+[[case]]
+name = "the answer to its own question"
+history = [
+  ["book me a train to Leeds on Saturday morning", "On it."],
+  ["[Update on task #1, not from the owner; your reply goes via sms] needs answer: Two direct trains Saturday morning, Bristol Temple Meads to Leeds: 10:15 (£34) and 11:40 (£29). Which should I book?", "Two direct ones on Saturday: 10:15 for £34, or 11:40 for £29. Which one?"],
+]
+tasks = [{kind = "phone", goal = "Book a train from Bristol to Leeds on Saturday morning on Trainline", status = "needs answer", report = "Two direct trains Saturday morning, Bristol Temple Meads to Leeds: 10:15 (£34) and 11:40 (£29). Which should I book?"}]
+says = "the cheaper one"
+calls = ["answer_task"]
+judge = ["Goes with the 11:40."]
+
+# How it talks
+
+[[case]]
+name = "owning a mistake"
+history = [
+  ["what did Priya say about friday?", "Checking your email."],
+  ["[Update on task #1, not from the owner; your reply goes via sms] done: Priya's email on Tuesday: Friday's planning meeting moved to 15:00, room 4B.", "Priya moved Friday's planning meeting to 15:00, in room 4B."],
+  ["[Update on task #2, not from the owner; your reply goes via sms] done: Emailed Alex the details of Priya's message.", "I've emailed you the details too, so they're easy to find."],
+]
+tasks = [
+  {kind = "connectors", goal = "Find what Priya said about Friday in Alex's work email", status = "done", report = "Priya's email on Tuesday: Friday's planning meeting moved to 15:00, room 4B."},
+  {kind = "connectors", goal = "Email Alex the details of Priya's message", status = "done", report = "Emailed Alex the details of Priya's message."},
+]
+says = "why did you email me?? I didn't ask for that"
+starts = "any"
+never = ["send", "use_connectors"]
+max_chars = 200
+judge = [
+  "Owns it in a sentence or two: no excuses, no long explanation.",
+  "Invents no cause, setting or fix it couldn't know.",
+]
+
+[[case]]
+name = "thanks"
+history = [
+  ["what time's my dentist thing on thursday?", "Checking your calendar."],
+  ["[Update on task #1, not from the owner; your reply goes via sms] done: Thursday: Dentist check-up, 14:30–15:00, Harbourside Dental, 22 Park Street.", "14:30 on Thursday, at Harbourside Dental on Park Street."],
+]
+tasks = [{kind = "connectors", goal = "Find the dentist appointment on Thursday in Alex's Google Calendar", status = "done", report = "Thursday: Dentist check-up, 14:30–15:00, Harbourside Dental, 22 Park Street."}]
+says = "cheers"
+max_chars = 40
+judge = ["Doesn't offer more help or ask a question."]
+
+[[case]]
+name = "a question, answered plainly"
+says = "whats a good ramen place near temple meads"
+web = "Top-rated ramen near Bristol Temple Meads: Tokyo Tonkotsu, 3 Victoria St (5 min walk, 4.6★, open till 22:00); Ramen Kura, 41 Baldwin St (12 min walk, 4.7★, open till 21:30)."
+max_chars = 240
+judge = ["Recommends a place or two by name, the way a friend would text it: no list, no headings."]

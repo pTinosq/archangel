@@ -1,0 +1,298 @@
+# The thread router's evals: a made-up owner's past threads (`[[thread]]`; never the real owner's), then cases, each
+# something the owner says. Every case starts from all the threads, aged as given.
+#   thread   the key of the thread it should go in, "new" for a new one, or several ("new | dinner"): any passes
+#   closes   whether it should be seen to wrap its thread up (default false; "either" when both are fair)
+#   add_to, add   turns said in that thread just now, so the conversation is there
+#   start         instead of add_to: a thread started just now with this title, `add` said in it; its key is "started"
+# A turn is [said, answer], then any tools Archangel used on the way to the answer ([name, args, result] each).
+
+[[thread]]
+key = "india-2025"
+title = "India trip ideas"
+days_ago = 410
+summary = "Brainstormed a trip to India for winter 2025: Kerala backwaters, Goa beaches. Nothing booked."
+
+[[thread]]
+key = "plumber"
+title = "Plumber for the kitchen leak"
+days_ago = 60
+summary = "Found a plumber for the kitchen tap leak: Marco at FlowRight, 07700 900456, came on 18 Sep, £95."
+
+[[thread]]
+key = "india"
+title = "Flights to India"
+days_ago = 8
+summary = "Return flights London–Delhi for 14–28 March: cheapest £540 on Air India (task #812), BA £610. Not booked yet."
+
+[[thread]]
+key = "gym"
+title = "Gym class booking"
+days_ago = 6
+summary = "Booked spin at 7am Tuesday at the Old Street gym."
+
+[[thread]]
+key = "parcel"
+title = "Amazon parcel"
+days_ago = 5
+summary = "Checked the Amazon order: headphones arriving Thursday."
+
+[[thread]]
+key = "dentist"
+title = "Dentist appointment"
+days_ago = 4
+summary = "Booked a check-up with Dr Patel, 3 Dec 10:30."
+
+[[thread]]
+key = "weather"
+title = "Weather in London"
+days_ago = 3
+summary = "Rain all day Saturday, dry Sunday."
+
+[[thread]]
+key = "pc-game"
+title = "Install a game on the PC"
+days_ago = 2
+summary = "Installed a chess game on the PC."
+
+[[thread]]
+key = "news"
+title = "Morning news"
+days_ago = 1
+summary = "Top stories: rail strike Thursday, interest rates held."
+
+[[thread]]
+key = "pub"
+title = "Pub lunch with the crew"
+hours_ago = 20
+summary = "Asked the group chat about a pub lunch Saturday: Priya and Tom in, at The Crown, 1pm."
+
+[[thread]]
+key = "sam"
+title = "Text Sam happy birthday"
+minutes_ago = 40
+open = true
+turns = [
+  ["text Sam happy birthday", "Sent on WhatsApp: \"Happy birthday Sam! Hope it's a great one.\""],
+]
+
+[[thread]]
+key = "uber"
+title = "Uber to the office"
+minutes_ago = 2
+open = true
+turns = [
+  ["get me an uber to the office", "There's UberX at £18 in 4 min, or Comfort at £24 in 6 min. Which one?"],
+]
+
+# Carrying on
+
+[[case]]
+name = "an answer to the question just asked"
+says = "comfort"
+thread = "uber"
+
+[[case]]
+name = "yes to the question just asked"
+says = "yes the cheaper one"
+thread = "uber"
+
+[[case]]
+name = "refers back to last week, not last year"
+says = "for the flights to india, how much were they again?"
+thread = "india"
+
+[[case]]
+name = "refers back with no thread named"
+says = "did Sam reply?"
+thread = "sam"
+
+[[case]]
+name = "an old thread only search finds"
+says = "what was the number of that plumber you found?"
+thread = "plumber"
+
+[[case]]
+name = "refers back to yesterday's plans"
+says = "who's coming to the pub on saturday?"
+thread = "pub"
+
+# Something new
+
+[[case]]
+name = "a new topic"
+says = "what's on at the cinema tonight?"
+thread = "new"
+
+[[case]]
+name = "the same kind of thing, a different one"
+says = "can you look for flights to Lisbon in April?"
+thread = "new"
+
+[[case]]
+name = "a new task while another waits"
+says = "also remind me what time my dentist appointment is"
+thread = "dentist"
+
+# Wrapping up
+
+[[case]]
+name = "thanks wraps up"
+add_to = "uber"
+add = [["comfort", "Booked: Comfort, Ahmed in a grey Prius, 6 min away."]]
+says = "perfect, thanks!"
+thread = "uber"
+closes = true
+
+[[case]]
+name = "thanks with something more isn't the end"
+add_to = "uber"
+add = [["comfort", "Booked: Comfort, Ahmed in a grey Prius, 6 min away."]]
+says = "thanks, and can you also book a table at Dishoom for Friday?"
+thread = "new | uber"
+closes = false
+
+[[case]]
+name = "a question isn't a wrap up"
+says = "how long will the comfort one take?"
+thread = "uber"
+closes = false
+
+# Harder
+
+[[case]]
+name = "a change of subject mid-thread"
+says = "anyway, is it still going to rain on saturday?"
+thread = "weather | new"
+
+[[case]]
+name = "cancel what was just asked"
+says = "actually cancel that, I'll walk"
+thread = "uber"
+closes = "either"  # one last thing to do, and then it is over
+
+[[case]]
+name = "a bare follow-up to a result"
+add_to = "uber"
+add = [["comfort", "Booked: Comfort, Ahmed in a grey Prius, 6 min away."]]
+says = "what car is it?"
+thread = "uber"
+
+[[case]]
+name = "back to an older open thread"
+says = "can you send Sam another message saying drinks are on me tonight"
+thread = "sam"
+
+[[case]]
+name = "thanks goes to where the conversation just was"
+add_to = "sam"
+add = [["did it go through?", "Yes, delivered and read: Sam replied with a heart."]]
+says = "great thanks"
+thread = "sam"
+closes = true
+
+[[case]]
+name = "turning down an offer with thanks wraps up"
+add_to = "uber"
+add = [["ended up getting a cab off the street lol", "Fair enough. Want me to book your ride back later too? Say the word."]]
+says = "no all good thx"
+thread = "uber"
+closes = true
+
+# Carrying on what Archangel just said, though it names nothing from it
+
+[[case]]
+name = "an answer to the question that ends a long reply"
+start = "Wedding photos of Priya"
+add = [
+  ["find every photo of Priya from Tom's wedding", "On it: I'll look through your Google Photos."],
+  [
+    "any luck?",
+    """I went through the album. Google Photos only groups faces for people you've named, and Priya isn't named yet, \
+so searching for her finds nothing. The 2,412 photos have no captions either, and the filenames are just camera \
+numbers (IMG_4501 to IMG_6912), so there's nothing else to search by. Tom's shared album has another 600 from the \
+guests, mostly from the evening. To find her I'd have to look at every photo and match her face against the three \
+tagged pictures you sent me last month. Doing that one by one on the phone would take hours and keep it busy all day. \
+A face-matching run on a rented cloud machine with a GPU would get through all 3,000 in about twenty minutes, then I'd \
+put her photos in a new album called "Priya" and send you the link. That machine costs about £3 for the job, so I need \
+your yes before I spin one up. Shall I?""",
+    ["photos_search", { query = "Priya" }, "No results."],
+    ["photos_list_albums", {}, "Tom's wedding (2,412 items, 14-16 Jun); Wedding - guests (shared by Tom, 603 items)"],
+    ["search", { query = "match a face across thousands of photos" }, "Cloud GPUs from about £0.60 an hour; face matching 3,000 photos takes 15 to 30 minutes."],
+  ],
+]
+says = "we have the build server hooked up as a connector"
+thread = "started"
+
+[[case]]
+name = "a vague ask seconds after an answer"
+start = "A hike this weekend"
+add = [[
+  "any good hikes near Bath this weekend?",
+  "The Bath Skyline loop: 6 miles of meadows and beech woods with views over the city, about 3 hours from Prior Park. Go on Sunday, the dry day.",
+  ["weather", { place = "Bath" }, "Sat: rain all day, 11°C. Sun: dry, sunny spells, 13°C."],
+  ["search", { query = "best hikes near Bath" }, "Bath Skyline, 6 miles, National Trust; Kennet and Avon towpath to Bradford-on-Avon, 9 miles; ..."],
+]]
+says = "make me a report pls"
+thread = "started"
+
+[[case]]
+name = "a reminder about what was just said"
+start = "A hike this weekend"
+add = [[
+  "any good hikes near Bath this weekend?",
+  "The Bath Skyline loop: 6 miles of meadows and beech woods with views over the city, about 3 hours from Prior Park. Go on Sunday, the dry day.",
+  ["weather", { place = "Bath" }, "Sat: rain all day, 11°C. Sun: dry, sunny spells, 13°C."],
+  ["search", { query = "best hikes near Bath" }, "Bath Skyline, 6 miles, National Trust; Kennet and Avon towpath to Bradford-on-Avon, 9 miles; ..."],
+]]
+says = "remind me sunday morning"
+thread = "started"
+
+[[case]]
+name = "something plainly new seconds after an answer"
+start = "A hike this weekend"
+add = [[
+  "any good hikes near Bath this weekend?",
+  "The Bath Skyline loop: 6 miles of meadows and beech woods with views over the city, about 3 hours from Prior Park. Go on Sunday, the dry day.",
+  ["weather", { place = "Bath" }, "Sat: rain all day, 11°C. Sun: dry, sunny spells, 13°C."],
+  ["search", { query = "best hikes near Bath" }, "Bath Skyline, 6 miles, National Trust; Kennet and Avon towpath to Bradford-on-Avon, 9 miles; ..."],
+]]
+says = "what time does the big Tesco close tonight?"
+thread = "new"
+
+# The same, in other words (none of them in the router's prompt, so this checks the rule, not its examples)
+
+[[case]]
+name = "in other words: write it up"
+start = "A hike this weekend"
+add = [[
+  "any good hikes near Bath this weekend?",
+  "The Bath Skyline loop: 6 miles of meadows and beech woods with views over the city, about 3 hours from Prior Park. Go on Sunday, the dry day.",
+  ["weather", { place = "Bath" }, "Sat: rain all day, 11°C. Sun: dry, sunny spells, 13°C."],
+  ["search", { query = "best hikes near Bath" }, "Bath Skyline, 6 miles, National Trust; Kennet and Avon towpath to Bradford-on-Avon, 9 miles; ..."],
+]]
+says = "can u write that up for me"
+thread = "started"
+
+[[case]]
+name = "in other words: send it on"
+start = "A hike this weekend"
+add = [[
+  "any good hikes near Bath this weekend?",
+  "The Bath Skyline loop: 6 miles of meadows and beech woods with views over the city, about 3 hours from Prior Park. Go on Sunday, the dry day.",
+  ["weather", { place = "Bath" }, "Sat: rain all day, 11°C. Sun: dry, sunny spells, 13°C."],
+  ["search", { query = "best hikes near Bath" }, "Bath Skyline, 6 miles, National Trust; Kennet and Avon towpath to Bradford-on-Avon, 9 miles; ..."],
+]]
+says = "send it to Priya too"
+thread = "started"
+
+[[case]]
+name = "in other words: a follow-up that names nothing"
+start = "A hike this weekend"
+add = [[
+  "any good hikes near Bath this weekend?",
+  "The Bath Skyline loop: 6 miles of meadows and beech woods with views over the city, about 3 hours from Prior Park. Go on Sunday, the dry day.",
+  ["weather", { place = "Bath" }, "Sat: rain all day, 11°C. Sun: dry, sunny spells, 13°C."],
+  ["search", { query = "best hikes near Bath" }, "Bath Skyline, 6 miles, National Trust; Kennet and Avon towpath to Bradford-on-Avon, 9 miles; ..."],
+]]
+says = "how long is the drive"
+thread = "started"
