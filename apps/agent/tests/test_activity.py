@@ -1,20 +1,13 @@
 import asyncio
 
 import pytest
-from fakes import FakeChannel, FakeHelper, FakePilot, FakeReporter, FakeResearcher, an_orchestrator
-from pydantic_ai import (
-    ModelResponse,
-    TextPart,
-    ToolCallPart,
-    ToolReturnPart,
-    UserPromptPart,
-)
+from fakes import FakeChannel, FakePilot, an_orchestrator, call, say, tasks
+from pydantic_ai import ModelResponse, ToolReturnPart, UserPromptPart
 
 from agent import activity, background
 from agent.gateway import Gateway
 from agent.runs import Outcome
 from agent.store import Status
-from agent.tasks import Tasks
 
 
 def hops():
@@ -81,29 +74,18 @@ async def test_a_listener_that_falls_behind_misses_notices_and_holds_nothing_up(
     assert first.text == "0"
 
 
-def test_one_request_can_be_followed_through_its_task_and_back(store):
+async def test_one_request_can_be_followed_through_its_task_and_back(store):
     def model(messages, info) -> ModelResponse:
         last = messages[-1].parts[-1]
         if isinstance(last, UserPromptPart) and "(via cli)" in last.content:
-            return ModelResponse(parts=[ToolCallPart("start_task", {"goal": "Open WhatsApp"})])
-        return ModelResponse(parts=[TextPart("On it." if isinstance(last, ToolReturnPart) else "Done.")])
+            return call("start_task", goal="Open WhatsApp")
+        return say("On it." if isinstance(last, ToolReturnPart) else "Done.")
 
-    cli = FakeChannel("cli", ["open whatsapp"])
-    gateway = Gateway([cli], store)
-    tasks = Tasks(
-        store,
-        {"phone": FakePilot(Outcome(Status.DONE, "WhatsApp is open."))},
-        FakeResearcher(),
-        FakeReporter(),
-        FakeHelper(),
-    )
-    orchestrator = an_orchestrator(store, model, tasks=tasks, gateway=gateway)
-
-    async def main():
-        await gateway.run(orchestrator.handle)
-        await background.idle()
-
-    asyncio.run(main())
+    gateway = Gateway([FakeChannel("cli", ["open whatsapp"])], store)
+    phone = FakePilot(Outcome(Status.DONE, "WhatsApp is open."))
+    orchestrator = an_orchestrator(store, model, tasks=tasks(store, phone), gateway=gateway)
+    await gateway.run(orchestrator.handle)
+    await background.idle()
 
     notices = list(activity._recent)
     edges = {(n.source, n.target) for n in notices}

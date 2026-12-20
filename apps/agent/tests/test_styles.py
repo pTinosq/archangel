@@ -1,14 +1,11 @@
-import asyncio
-
 import pytest
-from fakes import FakeChannel, an_orchestrator
+from fakes import FakeChannel, an_orchestrator, say
 
 from agent.events import OwnerMessage
 from agent.messages import Message, Text
 from agent.prompts import Prompts
 from agent.styles import Audience, Style, Styles, parse
 from agent.twin.graph import Graph
-from test_orchestrator import say
 
 
 def folder(tmp_path, **files: str):
@@ -231,7 +228,7 @@ async def test_agents_ask_for_a_style_by_who_and_where():
     assert 'the owner asked: "more formal".' in await ask(to="Priya", via="email", asked="more formal")
 
 
-def test_the_orchestrator_is_given_the_style_for_where_its_reply_goes(store):
+async def test_the_orchestrator_is_given_the_style_for_where_its_reply_goes(store):
     seen = []
 
     def model(messages, info):
@@ -241,7 +238,7 @@ def test_the_orchestrator_is_given_the_style_for_where_its_reply_goes(store):
     channels = FakeChannel("sms"), FakeChannel("voice")
     orchestrator = an_orchestrator(store, model, *channels)
     for channel in channels:
-        asyncio.run(orchestrator.handle(OwnerMessage(Message(channel.owner, (Text("hi"),)))))
+        await orchestrator.handle(OwnerMessage(Message(channel.owner, (Text("hi"),))))
 
     by_text, by_voice = seen
     assert 'Writing style "owner", for the owner via sms' in by_text and "Say each thing once" in by_text
