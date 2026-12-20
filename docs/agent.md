@@ -40,7 +40,9 @@ What `apps/agent/` does, beyond the one-line roles in CLAUDE.md. Threads, the co
 
 ## Orchestrator
 
-`handle(event)`, one at a time, in the event's thread (`threads.route`, beside the twin's reader: both model calls), seeing that thread's history only; what it starts and says is filed under it.
+`handle(event)`, one at a time, in the event's thread (`threads.route`, beside the twin's reader: both model calls), seeing that thread's history only; what it starts and says is filed under it. One at a time because a turn saves its thread's history back whole: two at once in a thread would lose one.
+
+The tools' deps are a `Turn`: the event, its thread, the situation it arrived to, and what the tools set for the reply (`hang_up` ends the call, `cancel_later` on its own repeat lets this run report). Nothing of one event is left on the orchestrator for the next. Its parts are all required but the `Coder`: without `GITHUB_TOKEN` there's no `improve` or `merge`.
 
 ### Tools
 
