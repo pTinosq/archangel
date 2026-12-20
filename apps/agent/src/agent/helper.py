@@ -14,6 +14,7 @@ from agent import logs
 from agent.connectors import Connectors
 from agent.models import Instructions
 from agent.runs import Answer, Outcome, Record, answered, question, results
+from agent.store import Status
 
 log = logging.getLogger(__name__)
 
@@ -51,7 +52,7 @@ class Helper:
     ) -> Outcome:
         """Do `goal`, or continue a `paused` run with the owner's `answer`. Each call to a service goes to `record`."""
         if not self._connectors.connected() and not self._own:
-            return Outcome("failed", "Nothing's connected: add services on the panel's Connectors page.")
+            return Outcome(Status.FAILED, "Nothing's connected: add services on the panel's Connectors page.")
         record(f"Continuing. {answered(answer)}" if paused else "Started.", None)
         resume = {"conversation": paused, "deferred_tool_results": results(paused, answer)} if paused else {}
         try:
@@ -63,11 +64,11 @@ class Helper:
             )
         except Exception as error:  # a service or the model: the orchestrator decides whether to retry
             log.exception("Connectors task failed")
-            return Outcome("failed", f"Failed ({type(error).__name__}: {error}).")
+            return Outcome(Status.FAILED, f"Failed ({type(error).__name__}: {error}).")
         if isinstance(output := result.output, DeferredToolRequests):
-            status = "needs_approval" if output.approvals else "needs_answer"
+            status = Status.NEEDS_APPROVAL if output.approvals else Status.NEEDS_ANSWER
             return Outcome(status, question(output), result.conversation)
-        return Outcome("done", output)
+        return Outcome(Status.DONE, output)
 
     async def _connected(self) -> str:  # async: sync ones run on a thread, away from SQLite
         connected = self._connectors.describe(prefixes=True) or "nothing"

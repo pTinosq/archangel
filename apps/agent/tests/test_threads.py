@@ -15,7 +15,7 @@ from pydantic_ai import (
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from agent import activity
+from agent import activity, background
 from agent.events import Notice, OwnerMessage, TaskUpdate
 from agent.messages import Address, Message, Text
 from agent.store import Status, Task
@@ -135,7 +135,7 @@ def test_wrapping_up_closes_the_thread_and_summarises_it():
         world.router.choices = [Choice(thread=route.thread.id, closes=True)]
         thanks = await world.threads.route(says("thanks!"))
         world.threads.save(thanks, route_history(world, route) + turn("thanks!", "Any time."))
-        await world.threads.idle()
+        await background.idle()
         return route.thread.id
 
     id = asyncio.run(scenario())
@@ -206,7 +206,7 @@ def test_a_continuations_summary_includes_what_it_carried_on_from():
 
     async def scenario():
         world.threads.save(Route(more, closes=True), turn("book the £540 one", "Booked."))
-        await world.threads.idle()
+        await background.idle()
 
     asyncio.run(scenario())
     assert world.summariser.read[0][0] == "(before: Delhi from £540.)"
@@ -280,7 +280,7 @@ def test_a_wrap_up_and_a_tidy_summarise_a_thread_once():
         route = await world.threads.route(says("thanks"))
         world.threads.save(route, turn("thanks", "Any time."))
         await world.threads.tidy()
-        await world.threads.idle()
+        await background.idle()
 
     asyncio.run(scenario())
     assert len(world.summariser.read) == 1
@@ -295,7 +295,7 @@ def test_a_full_thread_is_carried_on_at_once_and_summarised_meanwhile():
     async def scenario():
         route = await world.threads.route(says("and hotels?"))
         assert "(its summary is on its way: read_thread 1)" in world.threads.describe(route.thread)
-        await world.threads.idle()
+        await background.idle()
         return route
 
     route = asyncio.run(scenario())
@@ -475,7 +475,7 @@ def test_the_cockpit_sees_who_routes_and_who_summarises():
         with activity.acting("orchestrator"):
             route = await world.threads.route(says("flights? thanks"))
             world.threads.save(route, turn("flights? thanks", "£540."))
-        await world.threads.idle()
+        await background.idle()
 
     asyncio.run(scenario())
     calls = [(n.source, n.target, n.text) for n in activity._recent if n.dir == "tx"]

@@ -162,7 +162,7 @@ export type RoadmapMilestone = {
   proves: string;
   items: { text: string; group: string }[];
 };
-export type RoadmapDoc = { milestones: RoadmapMilestone[]; notes: string[] };
+export type RoadmapDoc = { milestones: RoadmapMilestone[] };
 /** What's running: `commit` "" when not deployed from GitHub; `started`, in seconds, when the deploy went live. */
 export type Version = { commit: string; message: string; started: number };
 /** A picture the owner attaches in the chat: base64 data, and a type every model reads. */

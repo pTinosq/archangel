@@ -2,6 +2,7 @@ import asyncio
 
 from fakes import FakeCoder, FakeHelper, FakePilot, FakeReporter, FakeResearcher
 
+from agent import background
 from agent.messages import Address
 from agent.runs import Answer
 from agent.store import Status
@@ -33,12 +34,12 @@ def test_tasks_run_in_the_background_and_pause_for_the_owner(store):
 
         task = tasks.start("Post hello", CLI)
         assert task.status == Status.QUEUED  # returned before any phone work
-        await tasks.idle()
+        await background.idle()
         assert updates == ["#1 needs approval: Approve: post it?"]
         assert store.task(1).run is not None  # resumable after a restart
 
         assert tasks.answer(1, Answer("yes", approved=True)) == "Task #1 continues."
-        await tasks.idle()
+        await background.idle()
         assert updates[-1] == "#1 done: Owner said yes."
         assert store.task(1).run is None
 
@@ -49,7 +50,7 @@ def test_steps_are_recorded(store):
     async def scenario():
         tasks = _tasks(store)
         tasks.start("Post hello", CLI)
-        await tasks.idle()
+        await background.idle()
 
     asyncio.run(scenario())
     steps = store.steps(1)
@@ -67,9 +68,9 @@ def test_all_the_owner_says_to_a_task_stays_with_it_so_its_not_asked_again(store
         await asyncio.sleep(0)
         tasks.answer(1, Answer("Clear any old filters"), from_owner=True)  # while it runs
         pilot.hold.set()
-        await tasks.idle()
+        await background.idle()
         tasks.answer(1, Answer("Yes, clear them all", approved=True), from_owner=True)  # once it pauses
-        await tasks.idle()
+        await background.idle()
         assert pilot.said == ["Clear any old filters", "Yes, clear them all"]
 
     asyncio.run(scenario())
@@ -92,7 +93,7 @@ def test_a_running_task_hears_the_owner(store):
         assert tasks.answer(1, Answer("You can tap Continue")) == "Passed on to task #1; it sees it on its next step."
         assert pilot.inbox == ["You can tap Continue"]
         pilot.hold.set()
-        await tasks.idle()
+        await background.idle()
 
     asyncio.run(scenario())
 
@@ -107,7 +108,7 @@ def test_one_task_drives_the_phone_at_a_time(store):
         await asyncio.sleep(0)
         assert [goal for goal, _ in pilot.calls] == ["first"]
         hold.set()
-        await tasks.idle()
+        await background.idle()
         assert [goal for goal, _ in pilot.calls] == ["first", "second"]
 
     asyncio.run(scenario())
@@ -126,7 +127,7 @@ def test_the_phone_and_pc_each_run_a_task_at_once(store):
         assert pc.inbox == []  # it can be told things as it goes, like the phone's
         phone.hold.set()
         pc.hold.set()
-        await tasks.idle()
+        await background.idle()
         assert [goal for goal, _ in pc.calls] == ["on the pc", "on the pc, next"]
 
     asyncio.run(scenario())
@@ -140,7 +141,7 @@ def test_cancelling_stops_a_running_task(store):
         await asyncio.sleep(0)
 
         assert tasks.cancel(1) == "Task #1 cancelled."
-        await tasks.idle()
+        await background.idle()
         assert store.task(1).status == Status.CANCELLED
         assert updates == []
         assert tasks.cancel(1) == "Task #1 isn't running."
@@ -168,7 +169,7 @@ def test_research_runs_beside_a_phone_task(store):
             f"done: {report}",
         ]
         pilot.hold.set()
-        await tasks.idle()
+        await background.idle()
 
     asyncio.run(scenario())
 
@@ -180,7 +181,7 @@ def test_research_cant_be_told_anything_midway(store):
         await asyncio.sleep(0)
         assert tasks.answer(1, Answer("only UK ones")).startswith("Task #1 (research) can't be told")
         tasks.cancel(1)
-        await tasks.idle()
+        await background.idle()
 
     asyncio.run(scenario())
 
@@ -194,7 +195,7 @@ def test_without_a_report_the_research_is_passed_on_as_it_is(store):
         tasks = _tasks(store, reporter=Broken())
         updates = _notified(tasks)
         tasks.start("The best funds in 2026", CLI, "research")
-        await tasks.idle()
+        await background.idle()
         assert updates == ["#1 done: All about The best funds in 2026."]
         assert store.page(1) is None
 
@@ -210,7 +211,7 @@ def test_failed_research_is_a_failed_task(store):
         tasks = _tasks(store, researcher=Broken())
         updates = _notified(tasks)
         tasks.start("The best funds in 2026", CLI, "research")
-        await tasks.idle()
+        await background.idle()
         assert updates == ["#1 failed: Research failed: OpenRouter is down"]
 
     asyncio.run(scenario())
@@ -228,12 +229,12 @@ def test_tasks_start_briefed_by_the_context_twin_but_research_doesnt(store):
         tasks = Tasks(store, {"phone": pilot}, researcher, FakeReporter(), FakeHelper(), brief=brief)
         tasks.start("Uber home", CLI)
         tasks.start("Best funds in 2026", CLI, "research")
-        await tasks.idle()
+        await background.idle()
         assert "Uber home" in pilot.calls[0][0] and "Cheapest ride; 5 stars; no tip." in pilot.calls[0][0]
         assert "Briefing from the context twin:\nCheapest ride; 5 stars; no tip." in [s.text for s in store.steps(1)]
 
         tasks.answer(1, Answer("yes", approved=True))  # resumed: it was told at the start
-        await tasks.idle()
+        await background.idle()
         assert briefed == ["Uber home"]
 
     asyncio.run(scenario())
@@ -252,7 +253,7 @@ def test_a_code_task_picks_its_run_up_after_a_restart(store):
         tasks = Tasks(store, {"phone": FakePilot()}, FakeResearcher(), FakeReporter(), FakeHelper(), coder=coder)
         updates = _notified(tasks)
         assert [t.id for t in tasks.pick_up(interrupted)] == [unstarted.id, phone.id]  # reported as before
-        await tasks.idle()
+        await background.idle()
         assert coder.changes == [("Add a Telegram channel", "archangel/task-1", 41)]
         assert updates == ["#1 done: https://github.com/pull/12 (tests pass)\nAdd a Telegram channel"]
 

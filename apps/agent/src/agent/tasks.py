@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable
 import pydantic_ai
 
 from agent import activity
+from agent.background import Background
 from agent.coder import Coder
 from agent.events import Event, TaskUpdate
 from agent.messages import Address, Image
@@ -27,16 +28,6 @@ from agent.store import Kind, Status, Store, Task
 log = logging.getLogger(__name__)
 
 MAX_SUPPLIED = 4  # the owner's latest pictures offered to a report
-
-_STATUSES = {
-    "done": Status.DONE,
-    "needs_approval": Status.NEEDS_APPROVAL,
-    "needs_answer": Status.NEEDS_ANSWER,
-    "gave_up": Status.FAILED,
-    "stuck": Status.FAILED,
-    "failed": Status.FAILED,
-}
-
 
 class Tasks:
     def __init__(
@@ -61,12 +52,11 @@ class Tasks:
         self._researcher = researcher
         self._helper = helper
         self._coder = coder
-        self._carry_on: dict[int, int] = {}  # a code task's PR to carry on, by task id
         self._devices = {kind: asyncio.Lock() for kind in pilots}  # one task on each at a time
         self._running: dict[int, asyncio.Task] = {}  # by task id
         self._inboxes: dict[int, list[str]] = {}  # the owner's word to a running pilot, read on its next step
         self._said: dict[int, list[str]] = {}  # all the owner has said to an open device task (not kept over restarts)
-        self._updates: set[asyncio.Task] = set()  # updates being handled
+        self._background = Background()  # the tasks running, and the updates they set going
         self.notify: Callable[[Event], Awaitable[None]] | None = None
 
     def start(
@@ -74,10 +64,8 @@ class Tasks:
     ) -> Task:
         """`thread`: the conversation thread asking, where its updates go. `pr`: for code, the PR to carry on."""
         task = self._store.add_task(goal, report_to, kind, thread)
-        if pr:
-            self._carry_on[task.id] = pr
         log.info("Task #%d (%s): %s", task.id, kind, goal)
-        self._launch(task)
+        self._launch(task, pr=pr)
         return task
 
     def answer(self, id: int, answer: Answer, from_owner: bool = False) -> str:
@@ -139,18 +127,25 @@ class Tasks:
 
     async def idle(self) -> None:
         """Wait for every running task, and anything they trigger, to finish."""
-        while self._running or self._updates:
-            await asyncio.gather(*self._running.values(), *self._updates, return_exceptions=True)
+        await self._background.idle()
 
-    def _launch(self, task: Task, paused: pydantic_ai.Conversation | None = None, answer: Answer | None = None):
+    def _launch(
+        self,
+        task: Task,
+        paused: pydantic_ai.Conversation | None = None,
+        answer: Answer | None = None,
+        pr: int | None = None,
+    ):
         activity.hop("tasks", "task", f"#{task.id} {'continue' if paused else 'start'}: {task.goal}")
         if task.kind in self._pilots:
             self._inboxes[task.id] = []
-        self._running[task.id] = asyncio.create_task(
-            self._run(task, paused, answer), context=activity.in_task(task.id, "tasks")
+        self._running[task.id] = self._background.start(
+            self._run(task, paused, answer, pr), context=activity.in_task(task.id, "tasks")
         )
 
-    async def _run(self, task: Task, paused: pydantic_ai.Conversation | None, answer: Answer | None) -> None:
+    async def _run(
+        self, task: Task, paused: pydantic_ai.Conversation | None, answer: Answer | None, pr: int | None
+    ) -> None:
         try:
             if task.kind == "connectors":
                 self._started(task)
@@ -159,7 +154,7 @@ class Tasks:
                     outcome = await self._helper.run(goal, self._recorder(task), paused, answer)
                     reply(f"{outcome.status}: {outcome.report}")
             elif task.kind == "code":
-                outcome = await self._code(task)
+                outcome = await self._code(task, pr)
             elif task.kind not in self._pilots:
                 outcome = await self._research(task)
             else:
@@ -185,13 +180,11 @@ class Tasks:
             self._inboxes.pop(task.id, None)
         task.run = outcome.run
         task.report_to = self._store.task(task.id).report_to  # the owner may have asked for it elsewhere meanwhile
-        self._settle(task, _STATUSES[outcome.status], outcome.report)
+        self._settle(task, outcome.status, outcome.report)
         if self.notify:
             activity.hop("orchestrator", "task", f"#{task.id} {task.status}: {task.report}")
             # Its own asyncio task: cancelling or answering the task from the update mustn't cancel the update.
-            update = asyncio.create_task(self.notify(TaskUpdate(task, outcome.screen)))
-            self._updates.add(update)
-            update.add_done_callback(self._updates.discard)
+            self._background.start(self.notify(TaskUpdate(task, outcome.screen)))
 
     async def _research(self, task: Task) -> Outcome:
         self._started(task)
@@ -201,7 +194,7 @@ class Tasks:
                 found = await self._researcher.research(task.goal, deep=task.kind == "deep research")
             except Exception as error:  # the model or OpenRouter: the orchestrator decides whether to retry
                 log.exception("Research failed")
-                return Outcome("failed", f"Research failed: {error}")
+                return Outcome(Status.FAILED, f"Research failed: {error}")
             reply(found)
         self._store.add_step(task.id, found)
         self._store.add_step(task.id, "Writing the report.")
@@ -211,9 +204,9 @@ class Tasks:
                 reply(report.tldr)
         except Exception:  # the research is what matters; pass it on as it is
             log.exception("Couldn't write the report")
-            return Outcome("done", found)
+            return Outcome(Status.DONE, found)
         self._store.save_page(task.id, report.page(f"/reports/{task.id}/images/"), report.images)
-        return Outcome("done", f"Report: {self._site}/reports/{task.id}\ntldr: {report.tldr}")
+        return Outcome(Status.DONE, f"Report: {self._site}/reports/{task.id}\ntldr: {report.tldr}")
 
     def _supplied(self, task: Task) -> tuple[Image, ...]:
         """The latest pictures the owner sent in the task's thread (until they expire): the reporter may use them."""
@@ -223,10 +216,10 @@ class Tasks:
         found = (self._store.image(name) for name in names[-MAX_SUPPLIED:])
         return tuple(image for image in found if image)
 
-    async def _code(self, task: Task) -> Outcome:
-        """Not briefed from the twin: the request goes to a public repo, and the owner's life mustn't."""
+    async def _code(self, task: Task, pr: int | None) -> Outcome:
+        """Not briefed from the twin: the request goes to a public repo, and the owner's life mustn't. `pr`: the PR to
+        carry on."""
         self._started(task)
-        pr = self._carry_on.pop(task.id, None)
         with activity.call("claude code", "service", task.goal) as reply:
             try:
                 # Picked up after a restart, the run is followed as it is, and the branch goes unused.
@@ -240,9 +233,9 @@ class Tasks:
                 )
             except Exception as error:  # GitHub: the orchestrator decides whether to retry
                 log.exception("Code task failed")
-                return Outcome("failed", f"Couldn't run it on GitHub: {error}")
+                return Outcome(Status.FAILED, f"Couldn't run it on GitHub: {error}")
             reply(report)
-        return Outcome("done" if worked else "failed", report)
+        return Outcome(Status.DONE if worked else Status.FAILED, report)
 
     async def _briefed(self, task: Task, paused: pydantic_ai.Conversation | None) -> str:
         """The goal, with what the context twin says bears on it. Not for a resumed run: it was told at the start.

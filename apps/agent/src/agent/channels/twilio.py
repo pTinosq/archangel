@@ -20,7 +20,7 @@ from xml.sax.saxutils import escape, quoteattr
 import httpx
 from fastapi import HTTPException, Request, Response, WebSocket, WebSocketDisconnect
 
-from agent.channels import Channel, Deliver
+from agent.channels import WebChannel
 from agent.events import Notice
 from agent.links import Links
 from agent.messages import Address, Message, Text
@@ -101,18 +101,17 @@ def signature(token: str, url: str, form: dict[str, str]) -> str:
     return base64.b64encode(hmac.new(token.encode(), signed.encode(), hashlib.sha1).digest()).decode()
 
 
-class SmsChannel(Channel):
+class SmsChannel(WebChannel):
     """Text messages with the owner. UK numbers can't send pictures, so screenshots are a link to the panel."""
 
     name = "sms"
     shows = "short texts; screenshots as a link"
 
     def __init__(self, twilio: Twilio, web: Web, links: Links | None):
+        super().__init__(web)
         self.owner = Address(self.name, twilio.account.owner)
         self._twilio = twilio
-        self._web = web
         self._links = links
-        self._deliver: Deliver | None = None
 
         @web.app.post("/twilio/sms")
         async def received(request: Request) -> Response:
@@ -123,10 +122,6 @@ class SmsChannel(Channel):
             elif body and self._deliver:
                 await self._deliver(Message(Address(self.name, sender), (Text(body),)))
             return _xml(EMPTY)
-
-    async def start(self, deliver: Deliver) -> None:
-        self._deliver = deliver
-        await self._web.closed()
 
     async def send(self, message: Message) -> None:
         text = message.text.translate(GSM)
@@ -154,7 +149,7 @@ class _Outgoing:
     """The message left after the beep."""
 
 
-class VoiceChannel(Channel):
+class VoiceChannel(WebChannel):
     """Phone calls with the owner. Twilio's ConversationRelay does the listening and speaking; this trades text with it
     over a WebSocket.
 
@@ -173,9 +168,9 @@ class VoiceChannel(Channel):
         return f"speech, screenshots texted as a link; {live}"
 
     def __init__(self, twilio: Twilio, web: Web, public_url: str, links: Links):
+        super().__init__(web)
         self.owner = Address(self.name, twilio.account.owner)
         self._twilio = twilio
-        self._web = web
         self._url = public_url
         self._links = links
         # The URL Twilio signs the handshake with is the one we give it; behind a proxy, request.url isn't that.
@@ -184,7 +179,6 @@ class VoiceChannel(Channel):
         self._hanging_up: dict[WebSocket, asyncio.Task] = {}  # calls to end once the last word is said
         self._outgoing: dict[str, _Outgoing] = {}  # calls Archangel is making, until they end
         self._rung: deque[float] = deque(maxlen=RINGS)
-        self._deliver: Deliver | None = None
 
         @web.app.post("/twilio/voice")
         async def ringing(request: Request) -> Response:
@@ -269,10 +263,6 @@ class VoiceChannel(Channel):
             f'<Response><Connect><ConversationRelay url={quoteattr(self._relay)} language="en-GB"'
             f" welcomeGreeting={quoteattr(greeting)}/></Connect></Response>"
         )
-
-    async def start(self, deliver: Deliver) -> None:
-        self._deliver = deliver
-        await self._web.closed()
 
     async def send(self, message: Message) -> None:
         text = message.text

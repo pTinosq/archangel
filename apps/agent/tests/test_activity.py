@@ -20,11 +20,12 @@ from pydantic_ai import (
 )
 from pydantic_ai.models.function import FunctionModel
 
-from agent import activity
+from agent import activity, background
 from agent.gateway import Gateway
 from agent.location import Whereabouts
 from agent.orchestrator import Orchestrator
 from agent.runs import Outcome
+from agent.store import Status
 from agent.tasks import Tasks
 from agent.web import Web
 
@@ -115,7 +116,7 @@ def test_one_request_can_be_followed_through_its_task_and_back(store):
     gateway = Gateway([cli], store)
     tasks = Tasks(
         store,
-        {"phone": FakePilot(Outcome("done", "WhatsApp is open."))},
+        {"phone": FakePilot(Outcome(Status.DONE, "WhatsApp is open."))},
         FakeResearcher(),
         FakeReporter(),
         FakeHelper(),
@@ -134,7 +135,7 @@ def test_one_request_can_be_followed_through_its_task_and_back(store):
 
     async def main():
         await gateway.run(orchestrator.handle)
-        await tasks.idle()
+        await background.idle()
 
     asyncio.run(main())
 

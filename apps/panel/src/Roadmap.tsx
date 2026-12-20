@@ -40,15 +40,6 @@ export function Roadmap() {
           ))}
         </div>
       </div>
-      {roadmap.notes.length > 0 && (
-        <ul className="roadmap-notes">
-          {roadmap.notes.map((note, i) => (
-            <li key={i} className="error">
-              {note}
-            </li>
-          ))}
-        </ul>
-      )}
       <ol className="roadmap-list">
         {shown.map((m, i) => (
           <Milestone key={`${m.id}-${i}`} m={m} />

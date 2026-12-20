@@ -27,9 +27,8 @@ from agent.devices.relay import Device, DeviceError
 from agent.events import Event, OwnerMessage, Scheduled
 from agent.gateway import Gateway
 from agent.location import Whereabouts
-from agent.messages import Message, Text
+from agent.messages import Message, Text, text_of
 from agent.models import Instructions, describe, prompt
-from agent.reports import text_of
 from agent.research import Researcher
 from agent.runs import Answer
 from agent.schedule import DEFAULT_RUNS, TIMEZONE, Job, Schedule, parse, when
@@ -47,13 +46,6 @@ log = logging.getLogger(__name__)
 TOOL_RETRIES = 3
 FINISHED_TASKS_SHOWN = 5
 INSTRUCTIONS = (Path(__file__).parent / "instructions.md").read_text()
-
-
-def _own_code(goal: str) -> bool:
-    """A device task about Archangel's own repo: a model that once sent one to the PC, signed in to GitHub, kept doing
-    so in that thread whatever its prompt said."""
-    goal = goal.lower()
-    return "archangel" in goal and any(word in goal for word in ("repo", "readme", "github", "pull request"))
 
 
 def _same(a: str, b: str) -> bool:
@@ -134,8 +126,6 @@ class Orchestrator:
             """
             if await devices[on].state() is None:
                 return f"There's no {devices[on].label}: none has ever connected."
-            if coder and _own_code(goal):
-                return "That's Archangel's own code: use improve, not a device."
             return start(ctx, goal, report_via, on)
 
         @self._agent.tool

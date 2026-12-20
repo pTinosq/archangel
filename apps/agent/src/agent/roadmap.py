@@ -3,7 +3,7 @@
 The panel's Roadmap page is a view of that document, parsed on every request: nothing is copied from it. The
 document's shape: a table of milestones (`| M18 ✅ | Name | You can… | Proves |`; "Later" rows are ideas with no
 number), then `## M9 requirements…` or `## M8 (done)` sections whose bullets are that milestone's items. Whatever
-doesn't fit is skipped and said so in `Roadmap.notes`; parsing never raises.
+doesn't fit raises: a test parses the real document, so a broken one doesn't ship.
 """
 
 import re
@@ -41,19 +41,13 @@ class Milestone:
 @dataclass
 class Roadmap:
     milestones: list[Milestone] = field(default_factory=list)
-    notes: list[str] = field(default_factory=list)
-    """What couldn't be read, for the page to show instead of breaking."""
 
     def as_json(self) -> dict:
         return asdict(self)
 
 
 def read(path: Path | None = None) -> Roadmap:
-    path = path or DOCUMENT
-    try:
-        return parse(path.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError) as error:
-        return Roadmap(notes=[f"Couldn't read {path.name}: {error.__class__.__name__}"])
+    return parse((path or DOCUMENT).read_text(encoding="utf-8"))
 
 
 def parse(text: str) -> Roadmap:
@@ -77,19 +71,18 @@ def parse(text: str) -> Roadmap:
                 continue
             milestone = _row(line)
             if not milestone:
-                roadmap.notes.append(f"Line {number}: a table row without a milestone, skipped")
-            elif milestone.id.upper() in by_id:
-                roadmap.notes.append(f"Line {number}: {milestone.id} is listed twice, the first kept")
-            else:
-                roadmap.milestones.append(milestone)
-                if milestone.id != "Later":
-                    by_id[milestone.id.upper()] = milestone
+                raise ValueError(f"Line {number}: a table row without a milestone")
+            if milestone.id.upper() in by_id:
+                raise ValueError(f"Line {number}: {milestone.id} is listed twice")
+            roadmap.milestones.append(milestone)
+            if milestone.id != "Later":
+                by_id[milestone.id.upper()] = milestone
         elif section and (item := re.match(r"[-*]\s+(.+)", line)):
             section.items.append(Item(item.group(1).strip(), group))
         elif section and (bold := _BOLD_LINE.fullmatch(line.strip())):
             group = bold.group(1)
     if not roadmap.milestones:
-        roadmap.notes.append("No milestones found in the roadmap")
+        raise ValueError("No milestones in the roadmap")
     return roadmap
 
 

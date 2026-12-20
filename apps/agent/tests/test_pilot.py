@@ -23,6 +23,7 @@ from agent.devices.pilot import Kit, Pilot
 from agent.devices.relay import DeviceError
 from agent.devices.vision import Box
 from agent.runs import Answer, Outcome
+from agent.store import Status
 
 SCREEN = Image(b"jpg", "image/jpeg")
 
@@ -142,7 +143,7 @@ def test_taps_the_centre_of_the_located_box():
     outcome = run(scripted(("tap", {"target": "the WhatsApp button"})), phone)
 
     assert phone.actions == ["tap 0.30,0.50", "key home"]
-    assert outcome == Outcome("done", "Tapped the WhatsApp button.", screen=SCREEN)
+    assert outcome == Outcome(Status.DONE, "Tapped the WhatsApp button.", screen=SCREEN)
 
 
 def test_problems_are_reported_back_to_the_model():
@@ -186,7 +187,8 @@ def test_the_model_can_give_up():
     model = FunctionModel(
         lambda messages, info: ModelResponse(parts=[ToolCallPart("give_up", {"reason": "No signal"})])
     )
-    assert run(model, FakePhone()).status == "gave_up"
+    outcome = run(model, FakePhone())
+    assert (outcome.status, outcome.report) == (Status.FAILED, "No signal")  # its reason says it gave up
 
 
 def test_gives_up_after_the_step_limit(monkeypatch):
@@ -200,7 +202,7 @@ def test_unexpected_failures_are_reported_not_raised():
         lambda messages, info: ModelResponse(parts=[ToolCallPart("scroll", {"direction": "sideways"})])
     )
     outcome = run(invalid, FakePhone())
-    assert outcome.status == "failed"
+    assert outcome.status == Status.FAILED
     assert outcome.report.startswith("Failed unexpectedly (UnexpectedModelBehavior")
 
 
@@ -209,13 +211,13 @@ def test_consequential_taps_wait_for_approval_then_tap_once():
     model = scripted(("tap", {"target": "the Send button"}))
 
     waiting = run(model, phone, guard)
-    assert waiting.status == "needs_approval"
+    assert waiting.status == Status.NEEDS_APPROVAL
     assert waiting.report == "Approve: send the message?"
     assert phone.actions == []
 
     resumed = run(model, phone, guard, paused=waiting.run, answer=Answer("yes", approved=True))
     assert phone.actions == ["tap 0.30,0.50", "key home"]
-    assert resumed.status == "done"
+    assert resumed.status == Status.DONE
     assert guard.checked == ["tap the Send button"]  # approved calls aren't re-checked
 
 
@@ -233,7 +235,7 @@ def test_a_declined_tap_never_happens():
 def test_questions_round_trip_to_the_owner():
     model = scripted(("ask_owner", {"question": "Which Alex?"}))
     waiting = run(model, FakePhone())
-    assert (waiting.status, waiting.report) == ("needs_answer", "Which Alex?")
+    assert (waiting.status, waiting.report) == (Status.NEEDS_ANSWER, "Which Alex?")
 
     resumed = run(model, FakePhone(), paused=waiting.run, answer=Answer("Alex Smith"))
     assert resumed.report == "The owner replied: Alex Smith"
@@ -270,7 +272,7 @@ def test_done_goes_home_unless_asked_to_leave_it_open():
     model = FunctionModel(
         lambda m, i: ModelResponse(parts=[ToolCallPart("done", {"report": "Open.", "leave_open": True})])
     )
-    assert run(model, phone).status == "done" and phone.actions == []
+    assert run(model, phone).status == Status.DONE and phone.actions == []
 
 
 def test_close_app_closes_it_by_name():
@@ -310,7 +312,7 @@ def test_a_faked_location_lasts_only_while_the_task_runs():
 def test_a_paused_task_gives_the_phone_back_where_it_is():
     phone = FakePhone()
     model = scripted(("set_location", {"lat": 51.5, "lon": -0.08}), ("tap", {"target": "the Send button"}))
-    assert run(model, phone).status == "needs_approval"
+    assert run(model, phone).status == Status.NEEDS_APPROVAL
     assert phone.actions == ["location 51.5,-0.08", "location None,None"]
 
 
@@ -324,7 +326,7 @@ def test_a_pc_clicks_and_never_goes_home():
 def test_a_consequential_click_waits_for_approval():
     pc, guard = FakePC(), FakeGuard()
     waiting = run(scripted(("click", {"target": "the Send button", "double": True})), pc, guard)
-    assert waiting.status == "needs_approval" and pc.actions == []
+    assert waiting.status == Status.NEEDS_APPROVAL and pc.actions == []
     assert guard.checked == ["double-click the Send button"]
 
 
@@ -357,7 +359,7 @@ def test_a_pc_it_unlocked_is_locked_again_when_the_task_ends_or_pauses():
 
     pc = FakePC()
     waiting = run(scripted(("unlock", {}), ("click", {"target": "the Send button"})), pc)
-    assert waiting.status == "needs_approval"
+    assert waiting.status == Status.NEEDS_APPROVAL
     assert pc.actions == ["unlock", "key lock"]
 
 
@@ -367,7 +369,7 @@ def test_a_pc_task_that_cant_reach_it_says_which_device():
             raise DeviceError("The PC has been offline for 150 s")
 
     outcome = run(scripted(), Asleep())
-    assert outcome == Outcome("failed", "Couldn't use the PC: The PC has been offline for 150 s")
+    assert outcome == Outcome(Status.FAILED, "Couldn't use the PC: The PC has been offline for 150 s")
 
 
 def test_a_command_runs_once_checked_without_the_screen():
@@ -383,7 +385,7 @@ def test_a_consequential_command_shows_the_owner_what_would_run():
     pc, guard = FakePC(), FakeGuard()
     model = scripted(("run_command", {"command": "Remove-Item Downloads\\old -Recurse"}))
     waiting = run(model, pc, guard)
-    assert waiting.status == "needs_approval" and pc.actions == []
+    assert waiting.status == Status.NEEDS_APPROVAL and pc.actions == []
     assert waiting.report == "Approve: delete files, running `Remove-Item Downloads\\old -Recurse`?"
 
     run(model, pc, guard, paused=waiting.run, answer=Answer("yes", approved=True))

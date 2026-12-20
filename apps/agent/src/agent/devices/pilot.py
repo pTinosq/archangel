@@ -36,6 +36,7 @@ from agent.history import forget_old_screenshots
 from agent.messages import Image
 from agent.models import Instructions, content
 from agent.runs import Answer, Outcome, Record, answered, question, results
+from agent.store import Status
 
 log = logging.getLogger(__name__)
 
@@ -228,32 +229,33 @@ class Pilot:
             )
         except DeviceError as error:
             log.warning("%s unavailable: %s", label, error)
-            return Outcome("failed", f"Couldn't use the {label}: {error}", screen=session.screen)
+            return Outcome(Status.FAILED, f"Couldn't use the {label}: {error}", screen=session.screen)
         except UsageLimitExceeded:
             log.warning("Gave up after %d steps", MAX_STEPS)
             return await _stuck(session, f"Gave up after {MAX_STEPS} steps without finishing.")
         except Exception as error:
             # Hand the failure back to decide what to do, rather than ending the conversation.
             log.exception("%s task failed", label)
-            return Outcome("failed", f"Failed unexpectedly ({type(error).__name__}: {error}).", screen=session.screen)
+            failed = f"Failed unexpectedly ({type(error).__name__}: {error})."
+            return Outcome(Status.FAILED, failed, screen=session.screen)
 
         output = result.output
         if isinstance(output, DeferredToolRequests):
             log.info("Waiting on the owner: %s", question(output))
-            status = "needs_approval" if output.approvals else "needs_answer"
+            status = Status.NEEDS_APPROVAL if output.approvals else Status.NEEDS_ANSWER
             return Outcome(status, question(output), result.conversation, session.screen)
         log.debug("%s task result: %s", label, output)
         if output.finished and not output.leave_open and self._platform.finish:
             with contextlib.suppress(DeviceError):  # tidying up; the task's done either way
                 await self._platform.finish(self._kit.device)
-        return Outcome("done" if output.finished else "gave_up", output.report, screen=session.screen)
+        return Outcome(Status.DONE if output.finished else Status.FAILED, output.report, screen=session.screen)
 
 
 async def _stuck(session: Session, report: str) -> Outcome:
     # Whoever decides what next (the orchestrator, then the owner) needs to know why, not just that it stopped.
     if diagnosis := await session.diagnose():
         report += f"\nWhat seems to be in the way: {diagnosis}"
-    return Outcome("stuck", report, screen=session.screen)
+    return Outcome(Status.FAILED, report, screen=session.screen)
 
 
 # Tools every device has

@@ -6,6 +6,7 @@ from pydantic_ai import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 from test_panel import Panel
 
+from agent import background
 from agent.channels.login import GitHub
 from agent.messages import Address, Image, Message, Text
 from agent.reports import Report, Reporter
@@ -137,7 +138,7 @@ def test_a_reports_pictures_stay_with_it_and_follow_its_visibility(store):
         reporter = WithPictures()
         tasks = Tasks(store, {"phone": FakePilot()}, FakeResearcher(), reporter, FakeHelper())
         tasks.start("kettles", owner, "research", thread.id)
-        await tasks.idle()
+        await background.idle()
         return reporter, mug
 
     reporter, _ = asyncio.run(start())

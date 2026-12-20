@@ -1,12 +1,12 @@
 """The twin's reader: walks the graph for another agent and says only what bears on its task. Read-only."""
 
 import logging
-from datetime import date
 
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
 from agent import activity, logs
+from agent.clock import today
 from agent.models import Instructions
 from agent.twin.graph import ROOT, Graph
 
@@ -37,7 +37,7 @@ class Reader:
         self._agent = Agent(
             model,
             name="twin reader",
-            instructions=[instructions, lambda: f"Today is {date.today():%A %d %B %Y}."],
+            instructions=[instructions, today],
             tools=[open],
         )
 
