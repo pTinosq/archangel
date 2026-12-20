@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable, Sequence
+from datetime import date
 
 from pydantic_ai import BinaryContent, ModelHTTPError, ModelResponse, UserContent
 from pydantic_ai.models import Model
@@ -16,6 +17,11 @@ log = logging.getLogger(__name__)
 
 Instructions = str | Callable[[], str]
 """A fixed prompt, or one read at the start of each run so edits apply without a restart."""
+
+
+def today() -> str:
+    """An instruction, read each run, for the agents not otherwise told the date: "Today is Sunday 20 December 2026."."""
+    return f"Today is {date.today():%A %d %B %Y}."
 
 
 TIMEOUT = 120

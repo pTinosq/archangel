@@ -6,8 +6,7 @@ from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
 from agent import activity, logs
-from agent.clock import today
-from agent.models import Instructions
+from agent.models import Instructions, today
 from agent.twin.graph import ROOT, Graph
 
 log = logging.getLogger(__name__)

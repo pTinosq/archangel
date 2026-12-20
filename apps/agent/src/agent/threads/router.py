@@ -9,8 +9,7 @@ from pydantic_ai import Agent, ModelRetry
 from pydantic_ai.models import Model
 
 from agent import logs
-from agent.clock import today
-from agent.models import Instructions
+from agent.models import Instructions, today
 from agent.threads.store import Found, Thread, ThreadStore
 from agent.threads.text import ago, lines
 
