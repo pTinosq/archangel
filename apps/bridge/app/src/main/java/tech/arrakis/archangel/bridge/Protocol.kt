@@ -48,10 +48,6 @@ sealed interface Command {
     data class Launch(override val id: String, @SerialName("package") val packageName: String) : Command
 
     @Serializable
-    @SerialName("ui_tree")
-    data class UiTree(override val id: String) : Command
-
-    @Serializable
     @SerialName("apps")
     data class Apps(override val id: String) : Command
 
@@ -111,21 +107,7 @@ data class Hello(
 data class Screenshot(val width: Int, val height: Int, val jpeg: String)
 
 @Serializable
-data class UiTree(val windows: List<Node>)
-
-@Serializable
 data class Apps(val apps: List<App>)
 
 @Serializable
 data class App(val label: String, @SerialName("package") val packageName: String)
-
-@Serializable
-data class Node(
-    @SerialName("class") val className: String,
-    val text: String? = null,
-    val desc: String? = null,
-    val id: String? = null,
-    val bounds: List<Int>,
-    val flags: List<String>? = null,
-    val children: List<Node>? = null,
-)

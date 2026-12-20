@@ -14,11 +14,12 @@ class Key:
     extended: bool = False
 
 
+SHIFT, CTRL, ALT = 0x10, 0x11, 0x12
 _MODIFIERS = {
-    "ctrl": Key(0x11),
-    "control": Key(0x11),
-    "alt": Key(0x12),
-    "shift": Key(0x10),
+    "ctrl": Key(CTRL),
+    "control": Key(CTRL),
+    "alt": Key(ALT),
+    "shift": Key(SHIFT),
     "win": Key(0x5B, extended=True),
     "windows": Key(0x5B, extended=True),
 }

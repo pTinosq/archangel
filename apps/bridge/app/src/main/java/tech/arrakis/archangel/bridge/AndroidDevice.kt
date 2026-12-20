@@ -10,7 +10,6 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Path
-import android.graphics.Rect
 import android.os.Bundle
 import android.util.Base64
 import android.util.Log
@@ -164,31 +163,6 @@ class AndroidDevice(private val service: AccessibilityService) : Device {
     }
 
     override suspend fun wake(mac: ByteArray) = sendMagicPacket(mac)
-
-    override fun uiTree() = UiTree(service.windows.mapNotNull { it.root?.toNode() })
-
-    private fun AccessibilityNodeInfo.toNode(): Node {
-        val bounds = Rect().also(::getBoundsInScreen)
-        val flags = buildList {
-            if (isClickable) add("clickable")
-            if (isEditable) add("editable")
-            if (isScrollable) add("scrollable")
-            if (isFocused) add("focused")
-        }
-        val children = (0 until childCount)
-            .mapNotNull(::getChild)
-            .filter { it.isVisibleToUser }
-            .map { it.toNode() }
-        return Node(
-            className = className?.toString()?.substringAfterLast('.').orEmpty(),
-            text = text?.toString()?.ifEmpty { null },
-            desc = contentDescription?.toString()?.ifEmpty { null },
-            id = viewIdResourceName,
-            bounds = listOf(bounds.left, bounds.top, bounds.right, bounds.bottom),
-            flags = flags.ifEmpty { null },
-            children = children.ifEmpty { null },
-        )
-    }
 
     private companion object {
         const val SCREENSHOT_ATTEMPTS = 3

@@ -26,7 +26,7 @@ WAKE_WAIT_SECONDS = 150
 """A PC woken from sleep needs to resume, rejoin the network and dial the relay."""
 WAKE_EVERY_SECONDS = 30
 POLL_SECONDS = 2
-READ_ONLY = {"screenshot", "apps", "ui_tree"}
+READ_ONLY = {"screenshot", "apps"}
 
 
 class DeviceError(Exception):

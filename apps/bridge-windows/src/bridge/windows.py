@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from PIL import Image
 
-from bridge import keys, uia, win32
+from bridge import keys, win32
 from bridge.device import CommandError, Ran, Screen, Shot
 from bridge.protocol import ErrorCode, Message
 
@@ -19,7 +19,6 @@ APPS_KEPT_SECONDS = 60
 """Listing the Start menu takes PowerShell a second or two; launch checks against the list each time."""
 CLICK_GAP_SECONDS = 0.05
 """Between a double-click's clicks: well within Windows' double-click time (500 ms by default)."""
-DRAG_STEP_SECONDS = 0.01
 WHEEL_GAP_SECONDS = 0.02
 CURTAIN_SECONDS = 1.5
 """For the lock screen's picture to slide away, showing the PIN box."""
@@ -34,15 +33,12 @@ LOCKED = (
 
 class WindowsDevice:
     """Screen and input work on one thread, kept on the desktop that has input (the lock screen included, under the
-    service); UI Automation on another, since it sets COM up per thread and a thread with COM windows can't switch
-    desktops."""
+    service)."""
 
     def __init__(self, secret: str = ""):
         self._secret = secret
         self._desktop = win32.Desktop()
         self._input = ThreadPoolExecutor(1, "desktop")
-        self._uia = ThreadPoolExecutor(1, "uia")
-        self._system = win32.is_system()
         self._session = win32.session()
         self._apps: tuple[float, list[Message]] = (0.0, [])
         self._mac = _mac()
@@ -59,9 +55,6 @@ class WindowsDevice:
 
     async def tap(self, x: int, y: int, duration_ms: int, button: str, count: int) -> None:
         await self._on_desktop(self._tap, x, y, duration_ms, button, count)
-
-    async def swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int) -> None:
-        await self._on_desktop(self._swipe, x1, y1, x2, y2, duration_ms)
 
     async def scroll(self, x: int, y: int, dx: int, dy: int) -> None:
         await self._on_desktop(self._scroll, x, y, dx, dy)
@@ -99,9 +92,6 @@ class WindowsDevice:
         self._apps = time.monotonic(), apps
         return apps
 
-    async def ui_tree(self) -> list[Message]:
-        return await asyncio.get_running_loop().run_in_executor(self._uia, uia.tree)
-
     async def unlock(self) -> None:
         await self._on_desktop(self._unlock)
 
@@ -137,17 +127,6 @@ class WindowsDevice:
             time.sleep(duration_ms / 1000)
             win32.button(button, False)
 
-    def _swipe(self, x1: int, y1: int, x2: int, y2: int, duration_ms: int) -> None:
-        win32.move(x1, y1)
-        win32.button("left", True)
-        try:
-            steps = max(1, round(duration_ms / 1000 / DRAG_STEP_SECONDS))
-            for step in range(1, steps + 1):
-                time.sleep(DRAG_STEP_SECONDS)
-                win32.move(round(x1 + (x2 - x1) * step / steps), round(y1 + (y2 - y1) * step / steps))
-        finally:
-            win32.button("left", False)
-
     def _scroll(self, x: int, y: int, dx: int, dy: int) -> None:
         win32.move(x, y)
         # A notch at a time: some apps take one big turn as one small one.
@@ -158,10 +137,10 @@ class WindowsDevice:
     def _type(self, text: str) -> None:
         for i, line in enumerate(text.replace("\r\n", "\n").replace("\r", "\n").split("\n")):
             if i:
-                win32.press(win32.VK_RETURN, [win32.VK_SHIFT])  # a new line that never submits
+                self._key(keys.chord("shift+enter"))  # a new line that never submits
             for j, part in enumerate(line.split("\t")):
                 if j:
-                    win32.press(win32.VK_TAB)
+                    self._key(keys.chord("tab"))
                 if part:
                     win32.unicode(part)
 
@@ -206,7 +185,7 @@ class WindowsDevice:
         # in whatever window is in front.
         if self._signed_in(CURTAIN_SECONDS):
             return
-        win32.press(win32.VK_RETURN)
+        self._key(keys.chord("enter"))
         if not self._signed_in(SIGN_IN_SECONDS):
             raise CommandError(
                 ErrorCode.FAILED, "Still locked after typing the PIN: it may be wrong, or the lock screen wasn't ready"
