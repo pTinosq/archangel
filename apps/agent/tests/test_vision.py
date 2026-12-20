@@ -1,11 +1,10 @@
-import asyncio
-
 import httpx
+import pytest
+from fakes import SCREEN
 
-from agent.messages import Image
 from agent.devices.vision import Box, FallbackVision
+from agent.messages import Image
 
-SCREEN = Image(b"jpg", "image/jpeg")
 BOX = Box(0.1, 0.1, 0.2, 0.2)
 
 
@@ -21,19 +20,16 @@ class FakeVision:
         return self.answer
 
 
-def find(primary: FakeVision, fallback: FakeVision) -> Box | None:
-    return asyncio.run(FallbackVision(primary, fallback).find(SCREEN, "the Send button"))
+async def find(primary: FakeVision, fallback: FakeVision) -> Box | None:
+    return await FallbackVision(primary, fallback).find(SCREEN, "the Send button")
 
 
-def test_the_fallback_is_not_asked_when_the_primary_finds_it():
+async def test_the_fallback_is_not_asked_when_the_primary_finds_it():
     fallback = FakeVision(None)
-    assert find(FakeVision(BOX), fallback) == BOX
+    assert await find(FakeVision(BOX), fallback) == BOX
     assert fallback.asked == 0
 
 
-def test_the_fallback_looks_when_the_primary_misses():
-    assert find(FakeVision(None), FakeVision(BOX)) == BOX
-
-
-def test_the_fallback_looks_when_the_primary_fails():
-    assert find(FakeVision(httpx.ConnectError("down")), FakeVision(BOX)) == BOX
+@pytest.mark.parametrize("primary", [None, httpx.ConnectError("down")], ids=["misses", "fails"])
+async def test_the_fallback_looks_when_the_primary_misses_or_fails(primary):
+    assert await find(FakeVision(primary), FakeVision(BOX)) == BOX

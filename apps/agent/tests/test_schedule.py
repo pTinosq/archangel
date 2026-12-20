@@ -53,7 +53,7 @@ def test_what_s_scheduled_survives_a_restart_and_cancelling(store):
     assert schedule.upcoming() == [later]
 
 
-def test_due_jobs_fire_once_in_order_and_later_ones_wait(store):
+async def test_due_jobs_fire_once_in_order_and_later_ones_wait(store):
     clock = [NOW]
     schedule = Schedule(store.db, lambda: clock[0])
     fired = []
@@ -61,19 +61,16 @@ def test_due_jobs_fire_once_in_order_and_later_ones_wait(store):
     async def fire(job):
         fired.append(job.what)
 
-    async def scenario():
-        schedule.add(NOW - 600, "missed while down", "", SMS, None)
-        schedule.add(NOW - 60, "just due", "", SMS, None)
-        schedule.add(NOW + 600, "later", "", SMS, None)
-        watching = asyncio.create_task(schedule.watch(fire))
-        await asyncio.sleep(0.05)
-        assert fired == ["missed while down", "just due"]
-        clock[0] = NOW + 601
-        schedule.add(NOW + 9999, "much later", "", SMS, None)  # a change wakes it, and it looks at the clock again
-        await asyncio.sleep(0.05)
-        watching.cancel()
-
-    asyncio.run(scenario())
+    schedule.add(NOW - 600, "missed while down", "", SMS, None)
+    schedule.add(NOW - 60, "just due", "", SMS, None)
+    schedule.add(NOW + 600, "later", "", SMS, None)
+    watching = asyncio.create_task(schedule.watch(fire))
+    await asyncio.sleep(0.05)
+    assert fired == ["missed while down", "just due"]
+    clock[0] = NOW + 601
+    schedule.add(NOW + 9999, "much later", "", SMS, None)  # a change wakes it, and it looks at the clock again
+    await asyncio.sleep(0.05)
+    watching.cancel()
     assert fired == ["missed while down", "just due", "later"]
     assert [job.what for job in Schedule(store.db).upcoming()] == ["much later"]
 
@@ -97,20 +94,17 @@ def test_repeating_starts_at_its_next_time_or_when_asked():
     assert local(following("0 7 * * *", summer)) == "Sun 28 Mar 07:00"
 
 
-def test_a_repeating_job_fires_once_however_long_it_was_missed_then_moves_on(store):
+async def test_a_repeating_job_fires_once_however_long_it_was_missed_then_moves_on(store):
     schedule = Schedule(store.db, lambda: NOW)
     fired = []
 
     async def fire(job):
         fired.append(job.id)
 
-    async def scenario():
-        schedule.add(NOW - 3 * 24 * 3600, "Ring them with the weather", "", SMS, None, "0 7 * * *")
-        watching = asyncio.create_task(schedule.watch(fire))
-        await asyncio.sleep(0.05)
-        watching.cancel()
-
-    asyncio.run(scenario())
+    schedule.add(NOW - 3 * 24 * 3600, "Ring them with the weather", "", SMS, None, "0 7 * * *")
+    watching = asyncio.create_task(schedule.watch(fire))
+    await asyncio.sleep(0.05)
+    watching.cancel()
     assert fired == [1]
     [job] = schedule.upcoming()
     assert local(job.due) == "Wed 18 Nov 07:00" and job.every == "0 7 * * *"
@@ -128,31 +122,28 @@ def test_a_repeating_job_says_when_it_comes_round_next(store):
     assert "cancel_later(1)" in prompt  # how the loop ends itself, once what it waited for has happened
 
 
-def fire_all(schedule, clock, days):
+async def fire_all(schedule, clock, days):
     """Lets the schedule run for `days` days, a day at a time; the jobs it fired, as fired."""
     runs = []
 
     async def fire(job):
         runs.append(job)
 
-    async def scenario():
-        watching = asyncio.create_task(schedule.watch(fire))
-        for _ in range(days):
-            await asyncio.sleep(0.03)
-            clock[0] += 24 * 3600
-            schedule._changed.set()
+    watching = asyncio.create_task(schedule.watch(fire))
+    for _ in range(days):
         await asyncio.sleep(0.03)
-        watching.cancel()
-
-    asyncio.run(scenario())
+        clock[0] += 24 * 3600
+        schedule._changed.set()
+    await asyncio.sleep(0.03)
+    watching.cancel()
     return runs
 
 
-def test_a_repeat_stops_at_its_cap_and_says_the_last_run_was_the_last(store):
+async def test_a_repeat_stops_at_its_cap_and_says_the_last_run_was_the_last(store):
     clock = [NOW]
     schedule = Schedule(store.db, lambda: clock[0])
     schedule.add(NOW - 1, "Check the email", "", SMS, None, "0 7 * * *", max_runs=3)
-    runs = fire_all(schedule, clock, 6)
+    runs = await fire_all(schedule, clock, 6)
     assert [job.runs for job in runs] == [1, 2, 3]  # never a fourth
     assert [job.last for job in runs] == [False, False, True]
     assert not schedule.upcoming() and schedule.get(1) is None
@@ -169,15 +160,15 @@ def test_a_repeat_s_cap_has_a_floor_and_a_ceiling_and_a_one_off_has_none(store):
     assert one_off.max_runs == 0 and not one_off.last
 
 
-def test_cancelling_a_repeat_ends_all_its_runs_and_a_one_off_already_run_cannot_be_cancelled(store):
+async def test_cancelling_a_repeat_ends_all_its_runs_and_a_one_off_already_run_cannot_be_cancelled(store):
     clock = [NOW]
     schedule = Schedule(store.db, lambda: clock[0])
     schedule.add(NOW - 1, "Check the email", "", SMS, None, "0 7 * * *")
-    assert len(fire_all(schedule, clock, 1)) >= 1
+    assert len(await fire_all(schedule, clock, 1)) >= 1
     assert schedule.get(1) and schedule.cancel(1)  # still repeating, so it can be stopped
-    assert fire_all(schedule, clock, 3) == [] and not schedule.upcoming()
+    assert await fire_all(schedule, clock, 3) == [] and not schedule.upcoming()
     done = schedule.add(clock[0] - 1, "Text them", "", SMS, None)
-    assert len(fire_all(schedule, clock, 0)) == 1
+    assert len(await fire_all(schedule, clock, 0)) == 1
     assert schedule.get(done.id) is None and not schedule.cancel(done.id)
 
 

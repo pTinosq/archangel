@@ -1,7 +1,7 @@
-import asyncio
 import time
 
 import httpx
+from fakes import request
 from fastapi import FastAPI
 
 from agent.channels import login
@@ -42,61 +42,56 @@ def app(user: str | None = "samowner") -> FastAPI:
     return app
 
 
-def call(app: FastAPI, url: str, cookies: dict | None = None) -> httpx.Response:
-    async def go():
-        transport = httpx.ASGITransport(app)
-        async with httpx.AsyncClient(transport=transport, base_url="https://archangel", cookies=cookies) as client:
-            return await client.get(url)
-
-    return asyncio.run(go())
+async def call(app: FastAPI, url: str, cookies: dict | None = None) -> httpx.Response:
+    return await request(app, "GET", url, cookies=cookies)
 
 
-def sign_in(app: FastAPI) -> httpx.Response:
-    state = call(app, "/auth/login").cookies[STATE]
-    return call(app, f"/auth/callback?code=good&state={state}", {STATE: state})
+async def sign_in(app: FastAPI) -> httpx.Response:
+    state = (await call(app, "/auth/login")).cookies[STATE]
+    return await call(app, f"/auth/callback?code=good&state={state}", {STATE: state})
 
 
-def test_signed_out_is_sent_to_github():
-    assert call(app(), "/api/tasks").status_code == 401
-    assert call(app(), "/").headers["location"] == "/auth/login"
-    assert call(app(), "/auth/login").headers["location"].startswith(login.AUTHORIZE + "?client_id=id&state=")
-    assert call(app(), "/health").status_code == 200
+async def test_signed_out_is_sent_to_github():
+    assert (await call(app(), "/api/tasks")).status_code == 401
+    assert (await call(app(), "/")).headers["location"] == "/auth/login"
+    assert (await call(app(), "/auth/login")).headers["location"].startswith(login.AUTHORIZE + "?client_id=id&state=")
+    assert (await call(app(), "/health")).status_code == 200
 
 
-def test_the_owner_gets_in():
+async def test_the_owner_gets_in():
     panel = app()
-    signed_in = sign_in(panel)
+    signed_in = await sign_in(panel)
     assert signed_in.headers["location"] == "/"
     session = {SESSION: signed_in.cookies[SESSION]}
-    assert call(panel, "/api/tasks", session).json() == []
-    assert call(panel, "/", session).json() == "panel"
+    assert (await call(panel, "/api/tasks", session)).json() == []
+    assert (await call(panel, "/", session)).json() == "panel"
 
 
-def test_anyone_else_is_turned_away():
-    assert sign_in(app("someone-else")).status_code == 403
-    assert sign_in(app(None)).status_code == 400
+async def test_anyone_else_is_turned_away():
+    assert (await sign_in(app("someone-else"))).status_code == 403
+    assert (await sign_in(app(None))).status_code == 400
 
 
-def test_the_state_must_match():
-    call(app(), "/auth/login")
-    assert call(app(), "/auth/callback?code=good&state=forged", {STATE: "real"}).status_code == 400
+async def test_the_state_must_match():
+    await call(app(), "/auth/login")
+    assert (await call(app(), "/auth/callback?code=good&state=forged", {STATE: "real"})).status_code == 400
 
 
-def test_sessions_cant_be_forged_or_outlive_their_time(monkeypatch):
+async def test_sessions_cant_be_forged_or_outlive_their_time(monkeypatch):
     panel = app()
-    cookie = sign_in(panel).cookies[SESSION]
+    cookie = (await sign_in(panel)).cookies[SESSION]
     name, expires, signature = cookie.split(".")
-    assert call(panel, "/api/tasks", {SESSION: f"someone.{expires}.{signature}"}).status_code == 401
-    assert call(panel, "/api/tasks", {SESSION: f"{name}.{int(expires) + 1}.{signature}"}).status_code == 401
+    assert (await call(panel, "/api/tasks", {SESSION: f"someone.{expires}.{signature}"})).status_code == 401
+    assert (await call(panel, "/api/tasks", {SESSION: f"{name}.{int(expires) + 1}.{signature}"})).status_code == 401
 
     monkeypatch.setattr(time, "time", lambda: int(expires) + 1)
-    assert call(panel, "/api/tasks", {SESSION: cookie}).status_code == 401
+    assert (await call(panel, "/api/tasks", {SESSION: cookie})).status_code == 401
 
 
-def test_signing_in_returns_to_the_page_asked_for():
+async def test_signing_in_returns_to_the_page_asked_for():
     panel = app()
-    assert call(panel, "/reports/3").headers["location"] == "/auth/login?after=/reports/3"
+    assert (await call(panel, "/reports/3")).headers["location"] == "/auth/login?after=/reports/3"
     for after, back in (("/reports/3", "/reports/3"), ("//evil.com", "/"), ("https://evil.com", "/")):
-        state = call(panel, f"/auth/login?after={after}").cookies[STATE]
-        signed_in = call(panel, f"/auth/callback?code=good&state={state}", {STATE: state, login.AFTER: after})
+        state = (await call(panel, f"/auth/login?after={after}")).cookies[STATE]
+        signed_in = await call(panel, f"/auth/callback?code=good&state={state}", {STATE: state, login.AFTER: after})
         assert signed_in.headers["location"] == back

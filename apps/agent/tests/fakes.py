@@ -1,20 +1,62 @@
-"""Stand-ins shared by the tests: channels and pilots that record what happens to them."""
+"""Stand-ins shared by the tests: channels and pilots that record what happens to them, a scripted model, and the
+in-process web."""
 
 import asyncio
+import tempfile
+from pathlib import Path
 
+import httpx
 import pydantic_ai
+from fastapi import FastAPI
+from pydantic_ai import ModelMessage, ModelRequest, ModelResponse, RequestUsage, TextPart, ToolCallPart, ToolReturnPart
+from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from agent import background
 from agent.channels import Channel, Deliver
+from agent.channels.login import GitHub
+from agent.channels.panel import PanelChannel
+from agent.connectors import Connectors
 from agent.messages import Address, Image, Message, Text
+from agent.prompts import Prompts
 from agent.reports import Report
 from agent.runs import Outcome
+from agent.schedule import Schedule
 from agent.store import Status, Store
+from agent.tasks import Tasks
 from agent.threads import Threads
 from agent.threads.router import Choice
 from agent.threads.store import Thread, ThreadStore
 from agent.threads.summariser import Summary
+from agent.tools import Tools
+from agent.twin.graph import Graph
+from agent.web import Web
 
 SCREEN = Image(b"jpg", "image/jpeg")
+
+
+def scripted(*calls: tuple[str, dict], note: str | None = None) -> FunctionModel:
+    """A model that makes each call in turn, then ends with `note`, or else every result it saw joined by " | ": in text,
+    or through `done` where the agent takes none (the pilot)."""
+
+    def model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
+        made = sum(isinstance(m, ModelResponse) for m in messages)
+        if made < len(calls):
+            return ModelResponse(parts=[ToolCallPart(*calls[made])])
+        seen = [str(p.content) for m in messages for p in m.parts if isinstance(p, ToolReturnPart)]
+        text = note if note is not None else " | ".join(seen) or "Done."  # empty text isn't an answer
+        end = TextPart(text) if info.allow_text_output else ToolCallPart("done", {"report": text})
+        return ModelResponse(parts=[end])
+
+    return FunctionModel(model)
+
+
+async def request(app: FastAPI, method: str, url: str, cookies: dict | None = None, **kwargs) -> httpx.Response:
+    """`app` called in-process, as a browser or a webhook would; returns once what the call set going is done."""
+    transport = httpx.ASGITransport(app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://localhost", cookies=cookies) as client:
+        response = await client.request(method, url, **kwargs)
+    await background.idle()
+    return response
 
 
 class FakeChannel(Channel):
@@ -142,6 +184,38 @@ class FakeSummariser:
 def threads(store: Store, router: FakeRouter | None = None, summariser: FakeSummariser | None = None) -> Threads:
     """Real threads, in the store's file, with a router and summariser that need no model."""
     return Threads(ThreadStore(store.db), router or FakeRouter(), summariser or FakeSummariser())
+
+
+class Clock:
+    def __init__(self, now: float = 1_000_000.0):
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def turn(said: str, answer: str, tokens: int = 100) -> list[ModelMessage]:
+    """One exchange by sms, as a thread keeps it; `tokens`: how much the call that answered read."""
+    return [
+        ModelRequest.user_text_prompt(f"(via sms) {said}"),
+        ModelResponse(parts=[TextPart(answer)], usage=RequestUsage(input_tokens=tokens)),
+    ]
+
+
+def tasks(store: Store, pilot: FakePilot | None = None, **parts) -> Tasks:
+    """Real tasks on stand-ins: `pilot` (by default a FakePilot) on the phone, fake research, reports and helper;
+    `parts`, by Tasks' own names, replace or add to them."""
+    stand_ins = {"researcher": FakeResearcher(), "reporter": FakeReporter(), "helper": FakeHelper()}
+    return Tasks(store, **{"pilots": {"phone": pilot or FakePilot()}, **stand_ins, **parts})
+
+
+def panel(store: Store, github: GitHub | None = None) -> FastAPI:
+    """The panel's web app on `store`, behind sign-in with `github`."""
+    web = Web(github)
+    connectors = Connectors(store, "http://localhost", Path(tempfile.mkdtemp()))
+    tools = Tools(store, httpx.AsyncClient())
+    PanelChannel(store, Prompts(store), connectors, tools, Graph(store.db), threads(store), Schedule(store.db), web)
+    return web.finish()
 
 
 class FakeCoder:

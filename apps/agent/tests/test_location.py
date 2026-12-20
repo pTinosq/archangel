@@ -1,10 +1,9 @@
-import asyncio
 import time
 from urllib.parse import urlsplit
 
 import httpx
+from fakes import request
 
-from agent import background
 from agent.events import Event, Notice
 from agent.links import Links
 from agent.location import Whereabouts
@@ -38,21 +37,11 @@ class Owner:
         self.whereabouts.notify = notify
         self.app = web.finish()
 
-    def opens(self, link: str) -> httpx.Response:
-        return self._request("GET", link)
+    async def opens(self, link: str) -> httpx.Response:
+        return await request(self.app, "GET", _local(link))
 
-    def shares(self, link: str) -> httpx.Response:
-        return self._request("POST", link, json={"lat": 51.5178, "lon": -0.0823, "accuracy": 12.4})
-
-    def _request(self, method: str, link: str, **kwargs) -> httpx.Response:
-        async def go():
-            transport = httpx.ASGITransport(self.app)
-            async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
-                response = await client.request(method, _local(link), **kwargs)
-            await background.idle()  # the orchestrator is told in the background
-            return response
-
-        return asyncio.run(go())
+    async def shares(self, link: str) -> httpx.Response:
+        return await request(self.app, "POST", _local(link), json={"lat": 51.5178, "lon": -0.0823, "accuracy": 12.4})
 
 
 def _local(link: str) -> str:
@@ -61,12 +50,12 @@ def _local(link: str) -> str:
     return f"{url.path}?{url.query}"
 
 
-def test_the_owner_shares_where_they_are_from_a_link(store):
+async def test_the_owner_shares_where_they_are_from_a_link(store):
     owner = Owner(store)
     link = owner.whereabouts.link(CALL)
-    assert "geolocation" in owner.opens(link).text
+    assert "geolocation" in (await owner.opens(link)).text
 
-    assert owner.shares(link).json() == {"ok": True}
+    assert (await owner.shares(link)).json() == {"ok": True}
     shared = owner.whereabouts.latest()
     assert (shared.lat, shared.lon, shared.address) == (51.5178, -0.0823, "1 Liverpool Street, London")
     assert time.time() - shared.time < 5
@@ -76,18 +65,18 @@ def test_the_owner_shares_where_they_are_from_a_link(store):
     assert "1 Liverpool Street, London (51.51780, -0.08230, within 12 m)" in notice.text
 
 
-def test_a_forged_or_altered_link_shares_nothing(store):
+async def test_a_forged_or_altered_link_shares_nothing(store):
     owner = Owner(store)
     link = owner.whereabouts.link(CALL)
-    assert owner.shares(link.replace("CA1", "CA2")).status_code == 404
-    assert owner.shares(link.replace("sig=", "sig=0")).status_code == 404
-    assert owner.opens(link.replace("sig=", "sig=0")).status_code == 404
+    assert (await owner.shares(link.replace("CA1", "CA2"))).status_code == 404
+    assert (await owner.shares(link.replace("sig=", "sig=0"))).status_code == 404
+    assert (await owner.opens(link.replace("sig=", "sig=0"))).status_code == 404
     assert owner.whereabouts.latest() is None and owner.notices == []
 
 
-def test_without_an_address_the_coordinates_still_do(store):
+async def test_without_an_address_the_coordinates_still_do(store):
     owner = Owner(store, address=None)
-    owner.shares(owner.whereabouts.link(Address("sms", "+447700900123")))
+    await owner.shares(owner.whereabouts.link(Address("sms", "+447700900123")))
     assert str(owner.whereabouts.latest()) == "51.51780, -0.08230, within 12 m"
 
 

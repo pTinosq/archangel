@@ -1,20 +1,8 @@
 import sqlite3
 
-from pydantic_ai import ModelRequest, ModelResponse, TextPart
+from fakes import Clock, turn
 
 from agent.threads.store import ThreadStore
-
-
-class Clock:
-    def __init__(self, now: float = 1000.0):
-        self.now = now
-
-    def __call__(self) -> float:
-        return self.now
-
-
-def turn(said: str, answer: str) -> list:
-    return [ModelRequest.user_text_prompt(f"(via sms) {said}"), ModelResponse(parts=[TextPart(answer)])]
 
 
 def test_a_thread_keeps_its_history_and_size():

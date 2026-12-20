@@ -1,4 +1,3 @@
-import asyncio
 from pathlib import Path
 
 import pytest
@@ -39,9 +38,9 @@ def test_missing_file(tmp_path):
         parse(f"/image {tmp_path / 'nope.png'}")
 
 
-def test_images_are_saved_and_linked(capsys):
+async def test_images_are_saved_and_linked(capsys):
     message = Message(CliChannel.owner, (Text("Post this?"), Image(b"jpg", "image/jpeg")))
-    asyncio.run(CliChannel().send(message))
+    await CliChannel().send(message)
 
     printed = capsys.readouterr().out
     path = Path(printed.split("[image: ")[1].split("]")[0])
