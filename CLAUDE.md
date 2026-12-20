@@ -42,7 +42,6 @@ just pc-screenshot
 just bridge-windows-test  # the Windows bridge's tests that run anywhere (CI runs the rest on Windows)
 just tunnel           # ngrok, for running without the cable
 just test             # all tests
-just research-key     # what OpenRouter says about the research key now (limit, remaining, reset, usage)
 just style owner sms  # which writing style an audience gets, and its text (no arguments: list them)
 just twin alex        # the context twin on a real model, in a terminal, from a made-up graph
 just twin-eval        # the twin's evals on a real model (pass rates; costs a little)
@@ -81,7 +80,7 @@ One owner, one conversation, any channel, kept as threads (one per topic, `docs/
 | `logs.py` | `logs/<time>/agent.log` at DEBUG (`logs/latest` → newest, last 20 kept). `logs.run(agent, …)` logs each tool call, result and invalid call. |
 | `activity.py` | Live activity for the cockpit, announced like logging: `hop(target, kind, text)`, `call(...)`. Ids ride in context variables; roles are declared at the source (`declare(name, role)`), so the cockpit hard-codes no names. Never waits or raises; a slow listener misses notices; nothing is stored. |
 | `background.py` | Work set going and not waited for, held until done (asyncio holds tasks weakly): a `Background` per owner, which can wait for its own. Tests `await background.idle()` for everyone's. |
-| `research.py` | The web, never the phone: `search`, `read` (Tavily, seconds, answered inline), `research` (Perplexity Pro Search, under a minute, ~3p; `deep`: ~4 minutes, ~60p). |
+| `research.py` | The web, never the phone: `search`, `read` (Tavily, seconds, answered inline), `research` (Perplexity Pro Search, under a minute, ~3p; `deep`: ~4 minutes, ~60p; other models when refused over credit or a limit). |
 | `reports.py` | Topic and material in, `Report(tldr, title, pages)` out; fixed phone-shaped layout, saved as finished HTML, read back as text by `messages.text_of` (the orchestrator's `read_report`, owner only unless public). Served at `/reports/{id}`, behind sign-in unless `Task.public`, under a CSP that lets nothing in it run or load but its own pictures. The reporter looks for pictures with tools (`search_images`, `page_images`, `add_image`: a web address the model chose, or one the owner sent in the thread), shows them inline, and goes without when none fits; kept with the page (`/reports/{id}/images/{name}`), as private or public as it. |
 | `connectors.py` | The owner's services as MCP servers (`MCPToolset`), signed in to from the panel: hosted ones by OAuth, Gmail and Calendar by `workspace-mcp` per Google account, only for a run (installed in the image, run as it is; a minute to start). Tools prefixed with the connector's name; read-only ones (`readOnlyHint`) run at once, the rest raise `ApprovalRequired`. One that won't connect sits out that run; only a refused sign-in (an OAuth failure, HTTP 401 or 403) signs it out. One per account, grouped by profile ("work", "personal"). `gmail.py` tidies messages. |
 | `tools/` | Quick tools (M15): live data answered inline, no device (TfL, weather, currency, dates, places; all keyless). Add one: subclass `Tool`, list it in `BUILT_IN`. Function names and docstrings are what the orchestrator sees. A failing source is answered, never raised. |
@@ -116,9 +115,7 @@ The pilot never handles coordinates: it describes what to tap, vision finds the 
 | `ARCHANGEL_CHAT_MODEL` | unset: `ARCHANGEL_MODEL`. What the owner waits on: the orchestrator, thread router and twin's reader (no reasoning where the model allows). |
 | `ARCHANGEL_VISION_MODEL` | `typesafe/jev-1.14`; any other OpenRouter vision model uses `ModelVision` |
 | `ARCHANGEL_FALLBACK_VISION_MODEL` | `openai/gpt-6-luna` (when vision misses, and the investigator). Must see images. |
-| `ARCHANGEL_RESEARCH_MODEL`, `ARCHANGEL_DEEP_RESEARCH_MODEL` | `perplexity/sonar-pro-search`, `perplexity/sonar-deep-research` (through `ARCHANGEL_RESEARCH_API_KEY` if set, else `OPENROUTER_API_KEY`; logged at start with a last-4 fingerprint; a spend-limit or credit refusal becomes an error quoting the provider, naming the key and pointing at the per-key limit) |
-| `ARCHANGEL_RESEARCH_FALLBACKS`, `ARCHANGEL_DEEP_RESEARCH_FALLBACKS`, `ARCHANGEL_RESEARCH_PROVIDERS`, `ARCHANGEL_DEEP_RESEARCH_PROVIDERS` | unset: defaults in `config.py` (`perplexity/sonar-pro`, then `anthropic/claude-sonnet-5.5:online`; deep: `perplexity/sonar-reasoning-pro`, then the same); set empty: none. Comma-separated models tried in order when research is refused over credit or a limit (only that); OpenRouter hosts research prefers, in order (the deep one wins for deep). The refusal's error carries the raw status and body and the key's `GET /key` state (`just research-key`). |
-| `ARCHANGEL_RESEARCH_API_KEY` | unset: research uses `OPENROUTER_API_KEY`. Set: its own OpenRouter key, so its spend limit is separate. |
+| `ARCHANGEL_RESEARCH_MODEL`, `ARCHANGEL_DEEP_RESEARCH_MODEL` | `perplexity/sonar-pro-search`, `perplexity/sonar-deep-research`. Refused over credit or a spend limit, research falls back to the models in `config.py` (`FallbackModel`); when all refuse, the error quotes each provider's status and body (keys removed). |
 | `ARCHANGEL_RELAY_URL` | `http://localhost:8080` |
 | `ARCHANGEL_DEVICE` | unset: the one phone and the one PC connected to the relay. Set it (names, comma-separated) only to choose between several. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_NUMBER`, `ARCHANGEL_PHONE` | unset: no sms or calls. Set: texts and calls with the owner's mobile (`ARCHANGEL_PHONE`, `+44…`) via Archangel's number. Deployed only: Twilio needs the public URL (`RAILWAY_PUBLIC_DOMAIN`, or `ARCHANGEL_PUBLIC_URL`). |
@@ -135,7 +132,7 @@ Human-in-the-loop: the pilot pauses via Pydantic AI deferred tools (`ApprovalReq
 
 **Investigating a run:** the task's steps and screens in the control panel, then `tail -100 apps/agent/logs/latest/agent.log`. `jev` lines show Jev's raw answers (noul, box, confidence).
 
-Tests use `FunctionModel` and `httpx.MockTransport`; no API calls. Shared fakes in `tests/fakes.py` (`fakes.threads(store)`: real threads with a router that carries on the latest, as one conversation did); the `store` fixture is a fresh store in a temp dir. The twin, the thread router, the writing styles and the conversation also have evals on a real model, against a made-up owner, never the real one (`apps/agent/evals/twin/`, `threads/`, `styles/`, `conversation/`; `docs/twin.md#evals`, `docs/threads.md#evals`, `docs/styles.md#evals`, `docs/agent.md#evals`).
+Tests use `FunctionModel` and `httpx.MockTransport`; no API calls. Shared fakes in `tests/fakes.py` (`fakes.threads(store)`: real threads with a router that carries on the latest, as one conversation did); the `store` fixture is a fresh store in a temp dir. The twin, the thread router, the writing styles and the conversation also have evals on a real model, against a made-up owner, never the real one (`apps/agent/evals/twin/`, `threads/`, `styles/`, `conversation/`, each its own world, `run()` and `check()` on `evals/harness.py`; `docs/twin.md#evals`, `docs/threads.md#evals`, `docs/styles.md#evals`, `docs/agent.md#evals`).
 
 Jev gotcha: through OpenRouter, images must be `{"type": "image_url", "image_url": {"url": "data:…"}}` in `state`; TypeSafe's `assets` format is silently ignored.
 
@@ -172,7 +169,6 @@ minSdk 30, targetSdk 36, compileSdk 37, JDK 17. Versions in `gradle/libs.version
 | `connection.py` | 15 s pings, 1–30 s jittered backoff. |
 | `config.py` | Dev and Prod relays, name, PIN. One JSON file in `C:\ProgramData\Archangel`, readable only by administrators and SYSTEM; the PIN DPAPI-encrypted for the machine. |
 | `win32.py` | Windows-only: GDI capture, `SendInput`, the input desktop, processes as the signed-in user. |
-| `uia.py` | Windows-only: UI Automation tree. |
 | `service.py`, `settings.py` | The service; the tkinter window (Save installs and starts the service). |
 
 The lock screen and administrator prompts are the `Winlogon` desktop, which only SYSTEM can open, and a service (session 0) has no screen. So the service starts the bridge as SYSTEM in the console session and keeps it there (restarted when the session changes or it exits); before each command its input thread moves onto whichever desktop has input. Apps it opens and the Start menu it lists are the signed-in user's (`WTSQueryUserToken`). `unlock` types the PIN as keys, Enter only if still locked (never into an unlocked desktop).
@@ -214,7 +210,7 @@ Railway project `archangel`, two services, both deployed from `main` on push. Se
 
 ## Limits
 
-- `FLAG_SECURE` screens (banking, payments) screenshot black; `ui_tree` usually still works.
+- `FLAG_SECURE` screens (banking, payments) screenshot black, so the pilot can't see them.
 - Some apps detect accessibility services or ignore synthetic input.
 - The phone has no SIM: no texts or calls on it. The orchestrator prompt says so (edit it there if that changes).
 - Can't pass a secure lock screen. Unattended: no lock, "Stay awake while charging", battery optimisation off.

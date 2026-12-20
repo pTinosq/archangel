@@ -2,15 +2,13 @@
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, Field, TypeAdapter
 
 PLATFORM = "windows"
 VERSION = "0.1.0"
 
 
 class _Command(BaseModel):
-    model_config = ConfigDict(extra="ignore")
-
     id: str
 
 
@@ -27,15 +25,6 @@ class Tap(_Command):
     durationMs: int = Field(50, ge=0, le=10_000)
     button: Literal["left", "right"] = "left"
     count: Literal[1, 2] = 1
-
-
-class Swipe(_Command):
-    type: Literal["swipe"]
-    x1: float
-    y1: float
-    x2: float
-    y2: float
-    durationMs: int = Field(300, ge=0, le=10_000)
 
 
 class Scroll(_Command):
@@ -65,10 +54,6 @@ class Apps(_Command):
     type: Literal["apps"]
 
 
-class UiTree(_Command):
-    type: Literal["ui_tree"]
-
-
 class Unlock(_Command):
     type: Literal["unlock"]
 
@@ -79,11 +64,10 @@ class PowerShell(_Command):
 
 
 Command = Annotated[
-    Screenshot | Tap | Swipe | Scroll | Type | Key | Launch | Apps | UiTree | Unlock | PowerShell,
+    Screenshot | Tap | Scroll | Type | Key | Launch | Apps | Unlock | PowerShell,
     Field(discriminator="type"),
 ]
 COMMAND = TypeAdapter(Command)
-TYPES = {"screenshot", "tap", "swipe", "scroll", "type", "key", "launch", "apps", "ui_tree", "unlock", "powershell"}
 
 Message = dict[str, Any]
 
@@ -114,28 +98,3 @@ def hello(device: str, width: int, height: int, density: float, mac: str | None)
     if mac:
         message["wake"] = {"mac": mac}
     return message
-
-
-def node(
-    class_name: str,
-    bounds: tuple[int, int, int, int],
-    text: str = "",
-    desc: str = "",
-    id: str = "",
-    flags: list[str] | None = None,
-    children: list[Message] | None = None,
-) -> Message:
-    """A ui_tree node, empty fields omitted."""
-    out: Message = {"class": class_name}
-    if text:
-        out["text"] = text
-    if desc:
-        out["desc"] = desc
-    if id:
-        out["id"] = id
-    out["bounds"] = list(bounds)
-    if flags:
-        out["flags"] = flags
-    if children:
-        out["children"] = children
-    return out

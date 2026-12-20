@@ -1,4 +1,4 @@
-"""The real thing, on a real Windows desktop (CI's runner): screen, mouse, keyboard, UI Automation, the Start menu."""
+"""The real thing, on a real Windows desktop (CI's runner): screen, mouse, keyboard, the Start menu."""
 
 import asyncio
 import ctypes
@@ -88,13 +88,6 @@ def test_typing_and_chords_land_in_the_window_in_front(device, notepad):
     assert copied.replace("\r\n", "\n") == "Hello\tworld\nnew line é 🙂"
 
 
-def test_the_ui_tree_is_the_window_in_front(device, notepad):
-    [window] = run(device.ui_tree())
-    assert window["class"] == "Window"
-    assert "Notepad" in window.get("text", "")
-    assert window.get("children")
-
-
 def test_the_start_menu_lists_apps_and_opens_them(device):
     apps = run(device.apps())
     assert apps, "no apps"
@@ -106,10 +99,9 @@ def test_the_start_menu_lists_apps_and_opens_them(device):
         subprocess.run(["taskkill", "/im", "notepad.exe", "/f"], capture_output=True)
 
 
-def test_scroll_and_drag_run(device):
+def test_scroll_runs(device):
     width, height = win32.screen_size()
     run(device.scroll(width // 2, height // 2, 0, 3))
-    run(device.swipe(width // 2, height // 2, width // 2 + 10, height // 2, 50))
 
 
 def test_unlocking_an_unlocked_pc_does_nothing(device):

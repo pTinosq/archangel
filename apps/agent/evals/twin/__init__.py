@@ -85,26 +85,6 @@ def _quote(text: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-class Verdict(BaseModel):
-    criterion: str
-    passed: bool
-    why: str
-    """One sentence."""
-
-
-JUDGE = """You grade one test of an AI assistant's "context twin": a graph of markdown pages about its owner, read by \
-a reader agent (which briefs other agents in a few lines, or says nothing) and grown by a writer agent (which keeps \
-only what's lasting about the owner and usually changes nothing). For each criterion, decide whether it holds, from \
-the evidence given. Be strict about the criterion, and only the criterion: style you'd change isn't a failure."""
-
-
-async def judge(model: Model, criteria: list[str], evidence: str) -> list[Verdict]:
-    agent = Agent(model, output_type=list[Verdict], instructions=JUDGE)
-    prompt = f"Today is {date.today():%A %d %B %Y}.\n\n{evidence}\n\nCriteria, one verdict each, in order:\n"
-    result = await agent.run(prompt + "\n".join(f"- {c}" for c in criteria))
-    return result.output
-
-
 class Review(BaseModel):
     score: int = Field(ge=1, le=5)
     """1 (a mess) to 5 (exactly as designed)."""

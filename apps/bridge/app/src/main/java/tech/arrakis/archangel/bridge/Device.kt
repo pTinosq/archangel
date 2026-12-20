@@ -8,7 +8,6 @@ interface Device {
     suspend fun type(text: String)
     fun key(key: GlobalKey)
     fun launch(packageName: String)
-    fun uiTree(): UiTree
     fun apps(): Apps
     /** Fake GPS at [lat], [lon]; both null: where the phone really is. */
     fun location(lat: Double?, lon: Double?)

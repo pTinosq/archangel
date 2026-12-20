@@ -72,10 +72,6 @@ _device platform:
     @curl -sf localhost:{{port}}/devices -H "Authorization: Bearer $ARCHANGEL_TOKEN" | python3 -c \
         'import json, sys; p = [d for d in json.load(sys.stdin) if d.get("platform", "android") == sys.argv[1]]; print(p[0]["device"]) if len(p) == 1 else sys.exit(f"{len(p)} {sys.argv[1]} devices connected; name one")' {{platform}}
 
-# What OpenRouter says about the research key now: label, limit, remaining, reset, usage
-research-key:
-    cd {{agent}} && uv run python -m agent.research
-
 # Which writing style an audience gets, and its text: `just style owner sms`, `just style Sam discord`; none lists them
 style *audience:
     cd {{agent}} && uv run python -m agent.styles {{audience}}
@@ -84,7 +80,7 @@ style *audience:
 twin *graph:
     cd {{agent}} && uv run python -m evals.twin.sandbox {{graph}}
 
-# The twin's evals on a real model (costs a little): `just twin-eval [name filter] [--runs N]`
+# The twin's evals on a real model (costs a little): `just twin-eval [name filter] [--runs N] [--judge model]`
 twin-eval *args:
     cd {{agent}} && uv run python -m evals.twin.run {{args}}
 
@@ -96,7 +92,7 @@ threads-eval *args:
 chat-eval *args:
     cd {{agent}} && uv run python -m evals.conversation.run {{args}}
 
-# The writing styles' evals on a real model (costs a little): `just styles-eval [name filter] [--runs N]`
+# The writing styles' evals on a real model (costs a little): `just styles-eval [name filter] [--runs N] [--judge model]`
 styles-eval *args:
     cd {{agent}} && uv run python -m evals.styles.run {{args}}
 

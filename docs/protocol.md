@@ -47,13 +47,12 @@ Error codes: `invalid_command` (malformed, or not a command this platform has), 
 |--------------|----------------------------------------------|----------------------------------------------|-----------|
 | `screenshot` | `scale`? in (0, 1] (default 1), `quality`? JPEG 1–100 (80) | `{"width", "height", "jpeg": "<base64>"}` (the scaled size) | all |
 | `tap`        | `x`, `y`, `durationMs`? (default 50); Windows also `button`? `left` (default) or `right`, `count`? 1 (default) or 2 | | all (Windows: a mouse click) |
-| `swipe`      | `x1`, `y1`, `x2`, `y2`, `durationMs`? (300)  |                                              | all (Windows: a drag with the left button) |
+| `swipe`      | `x1`, `y1`, `x2`, `y2`, `durationMs`? (300)  |                                              | android |
 | `scroll`     | `x`, `y`, `dx`?, `dy`? (mouse wheel notches; positive moves the view right or down, revealing what's below) | | windows |
 | `type`       | `text`                                       |                                              | all |
 | `key`        | `key`                                        |                                              | all |
 | `launch`     | `package`: an app's id from `apps`           |                                              | all |
 | `apps`       |                                              | `{"apps": [{"label", "package"}]}`         | all |
-| `ui_tree`    |                                              | `{"windows": [Node]}`                        | all |
 | `unlock`     |                                              |                                              | windows |
 | `powershell` | `script`: PowerShell, 1–6,000 characters     | `{"exitCode", "stdout", "stderr"}`           | windows |
 | `location`   | `lat`, `lon` (degrees) to fake GPS there, until the next `location`; neither to stop | | android |
@@ -64,10 +63,6 @@ Error codes: `invalid_command` (malformed, or not a command this platform has), 
 **`key`.** Android: `back` `home` `recents` `notifications` `quick_settings` `lock` `enter` (the focused field's IME action). Windows: a key or a chord joined by `+`, e.g. `enter`, `ctrl+l`, `alt+f4`, `ctrl+shift+t`, `win`. Modifiers `ctrl` `alt` `shift` `win`; keys `a`–`z`, `0`–`9`, punctuation, `enter` `esc` `tab` `space` `backspace` `delete` `insert` `up` `down` `left` `right` `home` `end` `pageup` `pagedown` `f1`–`f24` `menu` `printscreen` `volumeup` `volumedown` `mute` `playpause`, and `lock` (locks the PC).
 
 **`launch` and `apps`.** Android: an app's package. Windows: its Start menu id (an AppUserModelID or a path, from `Get-StartApps`), opened as the signed-in user.
-
-**`ui_tree`.** Android: every window. Windows: the foreground window, from UI Automation, up to 30 levels deep and 500 nodes.
-
-`Node`: `{"class", "text"?, "desc"?, "id"?, "bounds": [left, top, right, bottom], "flags"?: ["clickable", "editable", "scrollable", "focused"], "children"?: [Node]}`. Empty fields are omitted. On Windows `class` is the control type (`Button`, `Edit`), `text` its name, `desc` its help text, `id` its automation id.
 
 **`unlock` (Windows).** Types the PIN or password kept in the bridge's own settings on the lock screen (the caller never sees it), and succeeds once the desktop is back. `failed` when none is set, when the bridge isn't running as its service (only the service can reach the lock screen), on an administrator (UAC) prompt rather than the lock screen, or when it's still locked afterwards. Already unlocked: succeeds at once.
 

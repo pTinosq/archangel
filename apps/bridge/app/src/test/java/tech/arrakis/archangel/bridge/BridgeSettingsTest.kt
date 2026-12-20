@@ -22,11 +22,8 @@ class BridgeSettingsTest {
     }
 
     @Test
-    fun `a relay saved before modes lands in the mode its URL belongs to`() {
-        val deployed = BridgeSettings.decode("""{"url":"wss://relay.example/ws/device","token":"t","device":"phone"}""", defaults)
-        assertEquals(defaults.copy(mode = Mode.Prod, prod = Relay("wss://relay.example/ws/device", "t"), device = "phone"), deployed)
-
-        val local = BridgeSettings.decode("""{"url":"ws://10.0.0.2:8080/ws/device","token":"t","device":"phone"}""", defaults)
-        assertEquals(defaults.copy(dev = Relay("ws://10.0.0.2:8080/ws/device", "t"), device = "phone"), local)
+    fun `unreadable settings are the defaults`() {
+        assertEquals(defaults, BridgeSettings.decode("not json", defaults))
+        assertEquals(defaults, BridgeSettings.decode("""{"mode":"Dev"}""", defaults))
     }
 }

@@ -107,7 +107,7 @@ class Connection:
         self._status(status)
 
 
-def backoff(failures: int, rng: random.Random = random._inst) -> float:
+def backoff(failures: int) -> float:
     """Exponential backoff with jitter: 1 s, 2 s, 4 s… capped at 30 s, each scaled by 50–100%."""
     ceiling = min(MAX_BACKOFF_SECONDS, MIN_BACKOFF_SECONDS * 2 ** min(max(failures - 1, 0), 5))
-    return ceiling * rng.uniform(0.5, 1.0)
+    return ceiling * random.uniform(0.5, 1.0)

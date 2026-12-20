@@ -101,7 +101,7 @@ class Window(tk.Tk):
             messagebox.showerror("Archangel bridge", "The relay's URL starts with wss:// (or ws:// for a local one).")
             return
         try:
-            service.secure(config.folder())
+            service.secure(config.folder())  # before the token lands in it (install does it too, run alone)
             self._store.save(settings)
             self._settings = settings
             service.install()

@@ -33,23 +33,14 @@ owner's order). An open model like DeepSeek has dozens, some running cut-down co
 did, for minutes). A new model may need its host added here."""
 
 
-def openrouter(
-    name: str,
-    timeout: float = TIMEOUT,
-    think: bool = True,
-    api_key: str | None = None,
-    providers: list[str] | None = None,
-) -> Model:
+def openrouter(name: str, timeout: float = TIMEOUT, think: bool = True) -> Model:
     """Every model goes through OpenRouter, so any of its models works by name, on a `TRUSTED` host. A call taking
     over `timeout` seconds is abandoned and retried. `think=False` turns reasoning off where the model allows it
     (`Unthinking`): DeepSeek's can run to a minute on one step, and neither its effort levels nor a token cap reliably
-    bound it. `api_key`: a key of its own (its own spend limit on OpenRouter); default the shared one. `providers`:
-    hosts to try, in this order, instead of `TRUSTED`'s (the operator names them, so they are trusted too)."""
-    provider = OpenRouterProvider(api_key=api_key or config.openrouter_api_key())
-    routing = {"order": providers, "only": [*providers, *TRUSTED]} if providers else {"order": TRUSTED, "only": TRUSTED}
-    model = OpenRouterModel(
-        name, provider=provider, settings=OpenRouterModelSettings(timeout=timeout, openrouter_provider=routing)
-    )
+    bound it."""
+    provider = OpenRouterProvider(api_key=config.openrouter_api_key())
+    settings = OpenRouterModelSettings(timeout=timeout, openrouter_provider={"order": TRUSTED, "only": TRUSTED})
+    model = OpenRouterModel(name, provider=provider, settings=settings)
     return model if think else Unthinking(model)
 
 
@@ -95,5 +86,7 @@ def describe(parts: Sequence[Part | str]) -> str:
 
 
 def short_name(model: Model | str) -> str:
-    """openai/gpt-6-luna → gpt-6-luna: how a model is named where it's shown, e.g. the cockpit."""
+    """openai/gpt-6-luna → gpt-6-luna: how a model is named where it's shown, e.g. the cockpit. A `FallbackModel` by
+    its first."""
+    model = getattr(model, "models", [model])[0]
     return str(getattr(model, "model_name", model)).split("/")[-1]
