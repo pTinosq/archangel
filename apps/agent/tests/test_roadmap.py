@@ -1,9 +1,8 @@
 import pytest
+from fakes import panel, request
 
 from agent import roadmap
 from agent.roadmap import Item, parse
-
-from test_panel import Panel
 
 DOC = """# Roadmap
 
@@ -84,10 +83,10 @@ def test_the_real_roadmap_parses_cleanly():
     assert any(m.items for m in result.milestones)
 
 
-def test_the_panel_serves_the_document_parsed(store, monkeypatch, tmp_path):
+async def test_the_panel_serves_the_document_parsed(store, monkeypatch, tmp_path):
     doc = tmp_path / "roadmap.md"
     doc.write_text(DOC)
     monkeypatch.setattr(roadmap, "DOCUMENT", doc)
-    served = Panel(store).call("GET", "/api/roadmap").json()
+    served = (await request(panel(store), "GET", "/api/roadmap")).json()
     assert [m["id"] for m in served["milestones"]] == ["M1", "M2", "M2a", "Later"]
     assert served["milestones"][1]["items"][2] == {"text": "Use `tools`.", "group": "Plan (sketch)"}

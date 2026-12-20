@@ -40,7 +40,7 @@ def test_a_failed_call_says_so():
     assert hops()[-1] == ("phone", "phone pilot", "rx", "RuntimeError: offline", False)
 
 
-def test_ids_follow_a_request_into_its_tasks():
+async def test_ids_follow_a_request_into_its_tasks():
     async def task():
         activity.hop("phone", "phone", "tap")
 
@@ -48,11 +48,8 @@ def test_ids_follow_a_request_into_its_tasks():
         activity.hop("orchestrator", "message", "hi")
         await asyncio.create_task(task(), context=activity.in_task(7, "tasks"))
 
-    async def main():
-        await asyncio.create_task(request(), context=activity.new_request("gateway"))
-        activity.hop("cli", "message", "unrelated")
-
-    asyncio.run(main())
+    await asyncio.create_task(request(), context=activity.new_request("gateway"))
+    activity.hop("cli", "message", "unrelated")
 
     message, tap, unrelated = activity._recent
     assert (message.source, message.request, message.task) == ("gateway", tap.request, None)
@@ -60,36 +57,28 @@ def test_ids_follow_a_request_into_its_tasks():
     assert message.request is not None and unrelated.request is None
 
 
-def test_listeners_get_recent_then_live_and_text_is_clipped():
+async def test_listeners_get_recent_then_live_and_text_is_clipped():
     activity.hop("a", "message", "earlier")
-
-    async def main():
-        stream = activity.listen()
-        assert (await anext(stream)).text == "earlier"
-        pending = asyncio.ensure_future(anext(stream))
-        await asyncio.sleep(0)
-        activity.hop("b", "message", "x\n" * activity.MAX_TEXT)
-        live = await pending
-        await stream.aclose()
-        return live
-
-    live = asyncio.run(main())
+    stream = activity.listen()
+    assert (await anext(stream)).text == "earlier"
+    pending = asyncio.ensure_future(anext(stream))
+    await asyncio.sleep(0)
+    activity.hop("b", "message", "x\n" * activity.MAX_TEXT)
+    live = await pending
+    await stream.aclose()
     assert live.text.startswith("x x") and len(live.text) == activity.MAX_TEXT + 1
     assert not activity._listeners
 
 
-def test_a_listener_that_falls_behind_misses_notices_and_holds_nothing_up():
-    async def main():
-        stream = activity.listen()
-        pending = asyncio.ensure_future(anext(stream))
-        await asyncio.sleep(0)
-        for n in range(activity.QUEUED_PER_LISTENER + 50):
-            activity.hop("a", "message", n)
-        first = await pending
-        await stream.aclose()
-        return first
-
-    assert asyncio.run(main()).text == "0"
+async def test_a_listener_that_falls_behind_misses_notices_and_holds_nothing_up():
+    stream = activity.listen()
+    pending = asyncio.ensure_future(anext(stream))
+    await asyncio.sleep(0)
+    for n in range(activity.QUEUED_PER_LISTENER + 50):
+        activity.hop("a", "message", n)
+    first = await pending
+    await stream.aclose()
+    assert first.text == "0"
 
 
 def test_one_request_can_be_followed_through_its_task_and_back(store):

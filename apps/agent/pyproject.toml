@@ -25,3 +25,4 @@ packages = ["src/agent"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+anyio_mode = "auto"  # async tests run through anyio's plugin, which comes with httpx

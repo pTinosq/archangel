@@ -1,4 +1,3 @@
-import asyncio
 import json
 
 import httpx2
@@ -33,17 +32,17 @@ def unthinking(must_reason: bool) -> tuple[Unthinking, list[dict]]:
     return Unthinking(OpenRouterModel("x/y", provider=OpenRouterProvider(api_key="k", http_client=client))), asked
 
 
-def test_reasoning_is_off_where_the_model_allows():
+async def test_reasoning_is_off_where_the_model_allows():
     model, asked = unthinking(must_reason=False)
-    assert asyncio.run(Agent(model).run("hi")).output == "Hi."
+    assert (await Agent(model).run("hi")).output == "Hi."
     assert asked == [{"effort": "none"}]
 
 
-def test_a_model_that_must_reason_gets_the_least_it_takes_from_then_on():
+async def test_a_model_that_must_reason_gets_the_least_it_takes_from_then_on():
     model, asked = unthinking(must_reason=True)
     agent = Agent(model)
-    assert asyncio.run(agent.run("hi")).output == "Hi."
-    assert asyncio.run(agent.run("hi again")).output == "Hi."
+    assert (await agent.run("hi")).output == "Hi."
+    assert (await agent.run("hi again")).output == "Hi."
     least = {"effort": "low", "enabled": True}
     assert asked == [{"effort": "none"}, least, least]  # refused once, not on every message
 

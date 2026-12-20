@@ -1,4 +1,3 @@
-import asyncio
 import json
 from datetime import datetime
 
@@ -50,7 +49,7 @@ def line(name, *statuses):
 GOOD = ("Good Service", None)
 
 
-def test_tfl_status_says_which_lines_are_running_and_why_not(store):
+async def test_tfl_status_says_which_lines_are_running_and_why_not(store):
     sources = Sources(**{
         "Line__Mode__tube,overground,dlr,elizabeth-line,tram__Status": [
             line("Victoria", GOOD),
@@ -58,31 +57,31 @@ def test_tfl_status_says_which_lines_are_running_and_why_not(store):
             line("DLR", GOOD),
         ]
     })
-    answer = asyncio.run(tool(store, sources, TfL).tfl_status())
+    answer = await tool(store, sources, TfL).tfl_status()
     assert answer == (
         "Good service: Victoria, DLR.\n"
         "Northern: Minor delays between Camden Town and Kennington due to a signal failure."
     )
 
 
-def test_tfl_status_for_named_lines_uses_tfls_ids(store):
+async def test_tfl_status_for_named_lines_uses_tfls_ids(store):
     sources = Sources(**{"Line__hammersmith-city,elizabeth__Status": [line("Hammersmith & City", GOOD), line("Elizabeth line", GOOD)]})
-    answer = asyncio.run(tool(store, sources, TfL).tfl_status("Hammersmith & City line, Elizabeth"))
+    answer = await tool(store, sources, TfL).tfl_status("Hammersmith & City line, Elizabeth")
     assert answer == "Good service: Hammersmith & City, Elizabeth line."
 
 
-def test_tfl_status_for_a_line_that_does_not_exist_is_an_answer(store):
+async def test_tfl_status_for_a_line_that_does_not_exist_is_an_answer(store):
     with pytest.raises(ToolError, match="no line called 'Metropolitan Express'"):
-        asyncio.run(tool(store, Sources(), TfL).tfl_status("Metropolitan Express"))
+        await tool(store, Sources(), TfL).tfl_status("Metropolitan Express")
 
 
-def test_tfl_app_key_is_sent_when_set(store):
+async def test_tfl_app_key_is_sent_when_set(store):
     sources = Sources(**{"Line__victoria__Status": [line("Victoria", GOOD)]})
     all_tools = tools(store, sources)
-    asyncio.run(all_tools._tools["tfl"].tfl_status("victoria"))
+    await all_tools._tools["tfl"].tfl_status("victoria")
     assert "app_key" not in sources.requests[-1].url.params
     all_tools.configure("tfl", settings={"app_key": "k3y"})
-    asyncio.run(all_tools._tools["tfl"].tfl_status("victoria"))
+    await all_tools._tools["tfl"].tfl_status("victoria")
     assert sources.requests[-1].url.params["app_key"] == "k3y"
 
 
@@ -95,15 +94,14 @@ def journey(start, arrive, minutes, *legs):
     }
 
 
-def test_tfl_journey_lists_the_quickest_options(store):
+async def test_tfl_journey_lists_the_quickest_options(store):
     options = [
         journey("2026-11-17T14:05:00", "2026-11-17T14:40:00", 35, ("Walk to Angel Station", 4), ("Northern line to Bank", 9)),
         journey("2026-11-17T14:10:00", "2026-11-17T14:50:00", 40, ("Bus 205 to Liverpool Street", 38)),
     ]
     sources = Sources(**{"Journey__JourneyResults__Angel__to__Shoreditch High Street": {"journeys": options}})
-    answer = asyncio.run(
-        tool(store, sources, TfL).tfl_journey("Angel", "Shoreditch High Street", when="2026-11-17 14:00", arriving=False)
-    )
+    tfl = tool(store, sources, TfL)
+    answer = await tfl.tfl_journey("Angel", "Shoreditch High Street", when="2026-11-17 14:00", arriving=False)
     assert answer.splitlines() == [
         "14:05–14:40 (35 min): Walk to Angel Station (4 min); Northern line to Bank (9 min)",
         "14:10–14:50 (40 min): Bus 205 to Liverpool Street (38 min)",
@@ -112,7 +110,7 @@ def test_tfl_journey_lists_the_quickest_options(store):
     assert (asked["date"], asked["time"], asked["timeIs"]) == ("20261117", "1400", "Departing")
 
 
-def test_tfl_journey_takes_the_best_match_for_an_unclear_place_and_says_so(store):
+async def test_tfl_journey_takes_the_best_match_for_an_unclear_place_and_says_so(store):
     unclear = {
         "toLocationDisambiguation": {
             "matchStatus": "list",
@@ -128,19 +126,19 @@ def test_tfl_journey_takes_the_best_match_for_an_unclear_place_and_says_so(store
         "Journey__JourneyResults__Angel__to__Elm Park": (300, unclear),
         "Journey__JourneyResults__Angel__to__1000002": found,
     })
-    answer = asyncio.run(tool(store, sources, TfL).tfl_journey("Angel", "Elm Park"))
+    answer = await tool(store, sources, TfL).tfl_journey("Angel", "Elm Park")
     assert answer.splitlines() == [
         "Took 'Elm Park' to mean Elm Park Station.",
         "09:00–09:20 (20 min): District line to Elm Park (20 min)",
     ]
 
 
-def test_tfl_journey_rejects_a_time_it_cannot_read(store):
+async def test_tfl_journey_rejects_a_time_it_cannot_read(store):
     with pytest.raises(ToolError, match="HH:MM"):
-        asyncio.run(tool(store, Sources(), TfL).tfl_journey("Angel", "Bank", when="soon"))
+        await tool(store, Sources(), TfL).tfl_journey("Angel", "Bank", when="soon")
 
 
-def test_tfl_arrivals_for_a_named_stop(store):
+async def test_tfl_arrivals_for_a_named_stop(store):
     sources = Sources(**{
         "StopPoint__Search": {"matches": [{"id": "490000077E", "name": "Angel", "stopLetter": "E"}, {"id": "HUBANG", "name": "Angel"}]},
         "StopPoint__490000077E__Arrivals": [
@@ -150,17 +148,17 @@ def test_tfl_arrivals_for_a_named_stop(store):
         ],
     })
     two = tool(store, sources, TfL)
-    assert asyncio.run(two.tfl_arrivals("Angel", mode="bus")) == (
+    assert await two.tfl_arrivals("Angel", mode="bus") == (
         "Angel (stop E): 205 to Paddington due; 73 to Stoke Newington 2 min; 73 to Victoria 7 min"
     )
     assert sources.requests[0].url.params["modes"] == "bus"
-    assert asyncio.run(two.tfl_arrivals("Angel", line="73")) == "Angel (stop E): 73 to Stoke Newington 2 min; 73 to Victoria 7 min"
-    assert asyncio.run(two.tfl_arrivals("Angel", line="38")) == "Nothing due at Angel on 38."
+    assert await two.tfl_arrivals("Angel", line="73") == "Angel (stop E): 73 to Stoke Newington 2 min; 73 to Victoria 7 min"
+    assert await two.tfl_arrivals("Angel", line="38") == "Nothing due at Angel on 38."
 
 
-def test_tfl_arrivals_for_a_stop_id_skips_the_search(store):
+async def test_tfl_arrivals_for_a_stop_id_skips_the_search(store):
     sources = Sources(**{"StopPoint__490000077E__Arrivals": [{"lineName": "73", "destinationName": "Victoria", "timeToStation": 60}]})
-    asyncio.run(tool(store, sources, TfL).tfl_arrivals("490000077E"))
+    await tool(store, sources, TfL).tfl_arrivals("490000077E")
     assert [r.url.path for r in sources.requests] == ["/StopPoint/490000077E/Arrivals"]
 
 
@@ -188,9 +186,9 @@ def forecast(**changes):
 PLACE = {"results": [{"name": "Shoreditch", "admin1": "England", "country": "United Kingdom", "latitude": 51.52, "longitude": -0.08, "timezone": "Europe/London"}]}
 
 
-def test_weather_gives_now_the_next_hours_and_the_days(store):
+async def test_weather_gives_now_the_next_hours_and_the_days(store):
     sources = Sources(**{"v1__search": PLACE, "v1__forecast": forecast()})
-    answer = asyncio.run(tool(store, sources, Weather).weather("Shoreditch, London", days=2))
+    answer = await tool(store, sources, Weather).weather("Shoreditch, London", days=2)
     lines = answer.splitlines()
     assert lines[0] == (
         "Shoreditch, England, United Kingdom, 14:15 local: overcast, 9°C (feels 7°), wind 11 mph, 0.0 mm of rain in the last hour."
@@ -205,41 +203,41 @@ def test_weather_gives_now_the_next_hours_and_the_days(store):
     assert asked["/v1/forecast"]["forecast_days"] == "2"
 
 
-def test_weather_takes_coordinates_and_a_default_place(store):
+async def test_weather_takes_coordinates_and_a_default_place(store):
     sources = Sources(**{"v1__search": PLACE, "v1__forecast": forecast()})
     all_tools = tools(store, sources, [Weather])
     weather = all_tools._tools["weather"]
-    asyncio.run(weather.weather("51.5,-0.12", days=99))
+    await weather.weather("51.5,-0.12", days=99)
     assert sources.requests[-1].url.params["timezone"] == "auto"
     assert sources.requests[-1].url.params["forecast_days"] == "7"
     with pytest.raises(ToolError, match="Which place"):
-        asyncio.run(weather.weather())
+        await weather.weather()
     all_tools.configure("weather", settings={"place": "Shoreditch"})
-    assert asyncio.run(weather.weather()).startswith("Shoreditch, England")
+    assert (await weather.weather()).startswith("Shoreditch, England")
 
 
-def test_weather_for_an_unknown_place_is_an_answer(store):
+async def test_weather_for_an_unknown_place_is_an_answer(store):
     sources = Sources(**{"v1__search": {}})
     with pytest.raises(ToolError, match="No place found called 'Nowhereville'"):
-        asyncio.run(tool(store, sources, Weather).weather("Nowhereville"))
+        await tool(store, sources, Weather).weather("Nowhereville")
 
 
-def test_currency_converts_at_the_rate_of_a_day(store):
+async def test_currency_converts_at_the_rate_of_a_day(store):
     sources = Sources(**{"v1__2026-01-02": {"amount": 50.0, "base": "EUR", "date": "2026-01-02", "rates": {"GBP": 43.5}}})
-    answer = asyncio.run(tool(store, sources, Currency).convert_currency(50, "eur", "gbp", on="2026-01-02"))
+    answer = await tool(store, sources, Currency).convert_currency(50, "eur", "gbp", on="2026-01-02")
     assert answer == "50 EUR = 43.50 GBP (ECB rate of 2026-01-02: 1 EUR = 0.8700 GBP)."
     assert dict(sources.requests[0].url.params) == {"base": "EUR", "symbols": "GBP", "amount": "50"}
 
 
-def test_currency_refuses_what_makes_no_sense(store):
+async def test_currency_refuses_what_makes_no_sense(store):
     currency = tool(store, Sources(), Currency)
     with pytest.raises(ToolError, match="isn't a currency code"):
-        asyncio.run(currency.convert_currency(1, "pounds", "EUR"))
+        await currency.convert_currency(1, "pounds", "EUR")
     with pytest.raises(ToolError, match="more than zero"):
-        asyncio.run(currency.convert_currency(0, "GBP", "EUR"))
+        await currency.convert_currency(0, "GBP", "EUR")
     with pytest.raises(ToolError, match="No rate for GBP to ZZZ"):
-        asyncio.run(currency.convert_currency(1, "GBP", "ZZZ"))
-    assert asyncio.run(currency.convert_currency(5, "GBP", "gbp")) == "5 GBP is 5 GBP."
+        await currency.convert_currency(1, "GBP", "ZZZ")
+    assert await currency.convert_currency(5, "GBP", "gbp") == "5 GBP is 5 GBP."
 
 
 @pytest.mark.parametrize(
@@ -252,43 +250,43 @@ def test_currency_refuses_what_makes_no_sense(store):
         ("17 // 5 + 17 % 5", "17 // 5 + 17 % 5 = 5"),
     ],
 )
-def test_calculate_is_exact(store, expression, answer):
-    assert asyncio.run(tool(store, Sources(), Dates).calculate(expression)) == answer
+async def test_calculate_is_exact(store, expression, answer):
+    assert await tool(store, Sources(), Dates).calculate(expression) == answer
 
 
 @pytest.mark.parametrize("expression", ["__import__('os')", "1 / 0", "2 ** 100000", "abs(-1)", "True + 1", "1 +", "x * 2"])
-def test_calculate_does_nothing_but_arithmetic(store, expression):
+async def test_calculate_does_nothing_but_arithmetic(store, expression):
     with pytest.raises(ToolError, match="Couldn't work out"):
-        asyncio.run(tool(store, Sources(), Dates).calculate(expression))
+        await tool(store, Sources(), Dates).calculate(expression)
 
 
-def test_days_between_dates(store):
+async def test_days_between_dates(store):
     dates = tool(store, Sources(), Dates)
-    assert asyncio.run(dates.days_between("2026-11-17", "2026-12-25")) == "Tue 17 Nov 2026 to Fri 25 Dec 2026: 38 days (5 weeks and 3 days)."
+    assert await dates.days_between("2026-11-17", "2026-12-25") == "Tue 17 Nov 2026 to Fri 25 Dec 2026: 38 days (5 weeks and 3 days)."
     today = datetime.now(TIMEZONE).date()
-    assert f"{today:%a %-d %b %Y} to {today:%a %-d %b %Y}: 0 days" in asyncio.run(dates.days_between(today.isoformat()))
+    assert f"{today:%a %-d %b %Y} to {today:%a %-d %b %Y}: 0 days" in await dates.days_between(today.isoformat())
     with pytest.raises(ToolError, match="YYYY-MM-DD"):
-        asyncio.run(dates.days_between("Christmas"))
+        await dates.days_between("Christmas")
 
 
-def test_bank_holidays_are_the_ones_still_to_come(store):
+async def test_bank_holidays_are_the_ones_still_to_come(store):
     events = [{"date": "2000-01-03", "title": "Long gone"}, {"date": "2999-12-27", "title": "Boxing Day (substitute day)"}, {"date": "2999-12-28", "title": "Later"}]
     sources = Sources(**{"bank-holidays.json": {"scotland": {"events": events}, "england-and-wales": {"events": events[:2]}}})
     dates = tool(store, sources, Dates)
-    assert asyncio.run(dates.bank_holidays("scotland", count=1)) == "Fri 27 Dec 2999: Boxing Day (substitute day)"
-    assert asyncio.run(dates.bank_holidays()).count("\n") == 0
+    assert await dates.bank_holidays("scotland", count=1) == "Fri 27 Dec 2999: Boxing Day (substitute day)"
+    assert (await dates.bank_holidays()).count("\n") == 0
     with pytest.raises(ToolError, match="regions"):
-        asyncio.run(dates.bank_holidays("wales"))
+        await dates.bank_holidays("wales")
 
 
-def test_time_in_a_place_and_how_far_it_is(store):
+async def test_time_in_a_place_and_how_far_it_is(store):
     tokyo = {"results": [{"name": "Tokyo", "country": "Japan", "latitude": 35.7, "longitude": 139.7, "timezone": "Asia/Tokyo"}]}
     dates = tool(store, Sources(**{"v1__search": tokyo}), Dates)
-    answer = asyncio.run(dates.time_in("Tokyo"))
+    answer = await dates.time_in("Tokyo")
     assert answer.startswith("Tokyo, Japan: ")
     assert "(Asia/Tokyo), 9 h ahead of the owner's." in answer or "(Asia/Tokyo), 8 h ahead" in answer  # London's summer
     with pytest.raises(ToolError, match="by name"):
-        asyncio.run(dates.time_in("35.7,139.7"))
+        await dates.time_in("35.7,139.7")
 
 
 def test_every_tool_is_named_and_documented_for_the_orchestrator(store):
@@ -360,7 +358,7 @@ def test_a_second_tool_cannot_take_a_name(store):
         Tools(store, httpx.AsyncClient(), [Echo, Again])
 
 
-def drive(all_tools: Tools, *calls: tuple[str, dict]) -> tuple[list[str], list[str]]:
+async def drive(all_tools: Tools, *calls: tuple[str, dict]) -> tuple[list[str], list[str]]:
     """An agent that calls each of `calls`, then stops: what the tools offered it, and what each call returned."""
     offered: list[str] = []
     pending = list(calls)
@@ -372,25 +370,26 @@ def drive(all_tools: Tools, *calls: tuple[str, dict]) -> tuple[list[str], list[s
             return ModelResponse(parts=[ToolCallPart(name, args)])
         return ModelResponse(parts=[TextPart("done")])
 
-    result = asyncio.run(Agent(FunctionModel(model), toolsets=[all_tools.toolset]).run("go"))
+    result = await Agent(FunctionModel(model), toolsets=[all_tools.toolset]).run("go")
     returned = [p.content for m in result.all_messages() for p in m.parts if isinstance(p, ToolReturnPart)]
     return offered, returned
 
 
-def test_only_active_tools_are_offered_to_the_orchestrator(store):
+async def test_only_active_tools_are_offered_to_the_orchestrator(store):
     all_tools = Tools(store, httpx.AsyncClient(), [Echo, Dates])
-    offered, _ = drive(all_tools)
+    offered, _ = await drive(all_tools)
     assert offered == ["time_in", "bank_holidays", "days_between", "calculate"]
     all_tools.configure("echo", settings={"key": "k"})
-    assert drive(all_tools)[0][0] == "echo"
+    assert (await drive(all_tools))[0][0] == "echo"
     all_tools.configure("dates", enabled=False)
-    assert drive(all_tools)[0] == ["echo"]
+    assert (await drive(all_tools))[0] == ["echo"]
 
 
-def test_a_tool_that_fails_is_an_answer_not_an_error(store):
+async def test_a_tool_that_fails_is_an_answer_not_an_error(store):
     all_tools = Tools(store, httpx.AsyncClient(), [Echo])
     all_tools.configure("echo", settings={"key": "k", "greeting": "Hi"})
-    _, returned = drive(all_tools, ("echo", {"words": "there"}), ("echo", {"words": "no"}), ("echo", {"words": "boom"}))
+    calls = ("echo", {"words": "there"}), ("echo", {"words": "no"}), ("echo", {"words": "boom"})
+    _, returned = await drive(all_tools, *calls)
     assert returned == [
         "Hi there",
         "Echo won't say that.",
@@ -398,9 +397,9 @@ def test_a_tool_that_fails_is_an_answer_not_an_error(store):
     ]
 
 
-def test_a_source_that_is_down_is_told_to_the_model_plainly(store):
+async def test_a_source_that_is_down_is_told_to_the_model_plainly(store):
     sources = Sources(**{"Line__Mode__tube,overground,dlr,elizabeth-line,tram__Status": 503})
-    _, returned = drive(tools(store, sources, [TfL]), ("tfl_status", {}))
+    _, returned = await drive(tools(store, sources, [TfL]), ("tfl_status", {}))
     assert returned == ["TfL isn't answering (HTTPStatusError): try the web instead."]
 
 

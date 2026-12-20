@@ -224,11 +224,11 @@ def test_the_audience_is_what_a_model_says():
     assert str(Audience(person="Sam")) == "Sam" and str(Audience()) == "someone"
 
 
-def test_agents_ask_for_a_style_by_who_and_where():
+async def test_agents_ask_for_a_style_by_who_and_where():
     ask = Styles().tools.tools["writing_style"].function
-    assert '"discord", for Sam via Discord' in asyncio.run(ask(to="Sam", via="Discord"))
-    assert '"default", for someone' in asyncio.run(ask())
-    assert 'the owner asked: "more formal".' in asyncio.run(ask(to="Priya", via="email", asked="more formal"))
+    assert '"discord", for Sam via Discord' in await ask(to="Sam", via="Discord")
+    assert '"default", for someone' in await ask()
+    assert 'the owner asked: "more formal".' in await ask(to="Priya", via="email", asked="more formal")
 
 
 def test_the_orchestrator_is_given_the_style_for_where_its_reply_goes(store):
