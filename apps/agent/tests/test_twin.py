@@ -1,5 +1,5 @@
 import pytest
-from fakes import scripted
+from fakes import FakeWriter, scripted, uber_graph
 from pydantic_ai import ModelResponse, RetryPromptPart, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
@@ -92,16 +92,6 @@ async def test_rewriting_previews_alone_is_upkeep_not_news(store):
     assert graph.stale() == []
 
 
-class FakeWriter:
-    def __init__(self, note: str = NOTED):
-        self.read: list[Episode] = []
-        self.note = note
-
-    async def notice(self, episode: Episode) -> str:
-        self.read.append(episode)
-        return self.note
-
-
 def twin(store, writer: FakeWriter) -> tuple[Twin, list]:
     told = []
     owners = {"sms": Address("sms", "+44"), "panel": Address("panel", "owner")}
@@ -117,7 +107,7 @@ def twin(store, writer: FakeWriter) -> tuple[Twin, list]:
 
 async def test_a_conversation_is_read_once_it_has_gone_quiet(store):
     store.add_line(Message(Address("panel", "owner"), (Text("before the twin"),)), "owner")
-    writer = FakeWriter()
+    writer = FakeWriter(NOTED)
     found, told = twin(store, writer)
     store.add_line(Message(Address("voice", "CA1"), (Text(SAID),)), "owner")
     store.add_line(Message(Address("voice", "CA1"), (Text("Noted."),)), "archangel")
@@ -148,14 +138,6 @@ async def test_remember_is_written_at_once_and_not_announced(store):
     found.remember("remember my mum is Helen")
     await background.idle()
     assert writer.read == [Episode("The owner asked: remember my mum is Helen", "chat")] and told == []
-
-
-def uber_graph(store) -> Graph:
-    graph = Graph(store.db)
-    graph.write(ROOT, "- Call him Alex.")
-    graph.add("Uber", "- **Personal:** the cheapest ride.\n- Always 5 stars, never tip.")
-    graph.link(ROOT, "Uber", "rides", "cheapest, 5 stars, no tip")
-    return graph
 
 
 async def test_a_briefing_follows_previews_and_says_only_what_bears_on_the_task(store):

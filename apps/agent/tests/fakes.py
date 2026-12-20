@@ -16,19 +16,24 @@ from agent.channels import Channel, Deliver
 from agent.channels.login import GitHub
 from agent.channels.panel import PanelChannel
 from agent.connectors import Connectors
+from agent.gateway import Gateway
+from agent.location import Whereabouts
 from agent.messages import Address, Image, Message, Text
+from agent.orchestrator import Orchestrator
 from agent.prompts import Prompts
 from agent.reports import Report
 from agent.runs import Outcome
 from agent.schedule import Schedule
 from agent.store import Status, Store
+from agent.styles import Styles
 from agent.tasks import Tasks
 from agent.threads import Threads
 from agent.threads.router import Choice
 from agent.threads.store import Thread, ThreadStore
 from agent.threads.summariser import Summary
 from agent.tools import Tools
-from agent.twin.graph import Graph
+from agent.twin.graph import ROOT, Graph
+from agent.twin.writer import Episode
 from agent.web import Web
 
 SCREEN = Image(b"jpg", "image/jpeg")
@@ -48,6 +53,14 @@ def scripted(*calls: tuple[str, dict], note: str | None = None) -> FunctionModel
         return ModelResponse(parts=[end])
 
     return FunctionModel(model)
+
+
+def say(text: str) -> ModelResponse:
+    return ModelResponse(parts=[TextPart(text)])
+
+
+def call(tool: str, **args) -> ModelResponse:
+    return ModelResponse(parts=[ToolCallPart(tool, args)])
 
 
 async def request(app: FastAPI, method: str, url: str, cookies: dict | None = None, **kwargs) -> httpx.Response:
@@ -209,12 +222,26 @@ def tasks(store: Store, pilot: FakePilot | None = None, **parts) -> Tasks:
     return Tasks(store, **{"pilots": {"phone": pilot or FakePilot()}, **stand_ins, **parts})
 
 
-def panel(store: Store, github: GitHub | None = None) -> FastAPI:
-    """The panel's web app on `store`, behind sign-in with `github`."""
-    web = Web(github)
+def panel(
+    store: Store,
+    github: GitHub | None = None,
+    address: str | None = None,
+    prompts: Prompts | None = None,
+    delivered: list[Message] | None = None,
+) -> FastAPI:
+    """The panel's web app on `store`, behind sign-in with `github` at `address`, editing `prompts`; what the owner sends
+    from it goes in `delivered`."""
+    web = Web(github, address=address)
     connectors = Connectors(store, "http://localhost", Path(tempfile.mkdtemp()))
     tools = Tools(store, httpx.AsyncClient())
-    PanelChannel(store, Prompts(store), connectors, tools, Graph(store.db), threads(store), Schedule(store.db), web)
+    graph, schedule = Graph(store.db), Schedule(store.db)
+    channel = PanelChannel(store, prompts or Prompts(store), connectors, tools, graph, threads(store), schedule, web)
+    if delivered is not None:
+
+        async def deliver(message: Message) -> None:
+            delivered.append(message)
+
+        channel._deliver = deliver  # as start() would, without waiting for the server to close
     return web.finish()
 
 
@@ -241,6 +268,27 @@ class FakeCoder:
         return f"Merged PR #{pr}."
 
 
+class FakeWriter:
+    """The twin's writer: keeps each episode it's given and says it noted `note`."""
+
+    def __init__(self, note: str = "Noted."):
+        self.read: list[Episode] = []
+        self.note = note
+
+    async def notice(self, episode: Episode) -> str:
+        self.read.append(episode)
+        return self.note
+
+
+def uber_graph(store: Store) -> Graph:
+    """A made-up owner's twin: what to call him, and how he takes an Uber."""
+    graph = Graph(store.db)
+    graph.write(ROOT, "- Call him Alex.")
+    graph.add("Uber", "- **Personal:** the cheapest ride.\n- Always 5 stars, never tip.")
+    graph.link(ROOT, "Uber", "rides", "cheapest, 5 stars, no tip")
+    return graph
+
+
 class FakeTwin:
     """A context twin that knows nothing, and finds nothing in what's said."""
 
@@ -261,19 +309,8 @@ class FakeTwin:
 def an_orchestrator(store: Store, respond, *channels: Channel, **given):
     """An orchestrator on `FunctionModel(respond)`, talking over `channels`; fakes for every part not `given` (by the
     parameter's name)."""
-    from pydantic_ai.models.function import FunctionModel
-
-    from agent.gateway import Gateway
-    from agent.location import Whereabouts
-    from agent.orchestrator import Orchestrator
-    from agent.schedule import Schedule
-    from agent.styles import Styles
-    from agent.tasks import Tasks
-    from agent.tools import Tools
-    from agent.web import Web
-
     fakes = {
-        "tasks": lambda: Tasks(store, {"phone": FakePilot()}, FakeResearcher(), FakeReporter(), FakeHelper()),
+        "tasks": lambda: tasks(store),
         "gateway": lambda: Gateway(list(channels), store),
         "researcher": FakeResearcher,
         "connectors": FakeConnectors,
