@@ -4,27 +4,21 @@ One turn each, by the orchestrator as `__main__` builds it, on the chat model (`
 reader on it too), with the made-up owner's twin (`evals/twin/graphs/alex.toml`), the built-in styles and the real
 quick tools. Devices, connectors, the web and Claude Code are stand-ins that take a job and are still on it when the
 turn ends. What it sent, started and called is checked in code; how it reads, and that it claims nothing it hasn't
-done, by a judge on a fixed model (default `ARCHANGEL_MODEL`), so runs on different chat models compare. Models vary
-run to run, so a case is a pass rate. Every run is saved to `results/<id>.json`, with how long the owner waited, what
-OpenRouter charged and the tokens.
+done, by a judge on a fixed model (default `ARCHANGEL_MODEL`), so runs on different chat models compare. Each run
+keeps how long the owner waited (the twin's reader, then the orchestrator), what OpenRouter charged and the tokens.
 """
 
-import argparse
 import asyncio
-import json
 import logging
 import re
 import tempfile
 import time
-import tomllib
 from contextvars import ContextVar
-from dataclasses import asdict, dataclass, field, replace
-from datetime import datetime
+from dataclasses import dataclass, field, replace
+from functools import partial
 from pathlib import Path
 
-import pydantic_ai
-from pydantic import BaseModel
-from pydantic_ai import Agent, ModelRequest, ModelResponse, TextPart, ToolCallPart
+from pydantic_ai import ModelRequest, ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.wrapper import WrapperModel
 
 from agent import config
@@ -51,11 +45,11 @@ from agent.twin.graph import Graph
 from agent.twin.reader import Reader
 from agent.twin.writer import Writer
 from agent.web import Web
+from evals import harness
+from evals.harness import Check
 from evals.twin import GRAPHS, load
 
 HERE = Path(__file__).parent
-RESULTS = HERE / "results"
-PARALLEL = 6
 OWNER = "+447700900123"
 LONGEST = 320  # two texts
 NEVER = ["send"]  # a reply goes back the way it came; another channel only when asked
@@ -101,41 +95,23 @@ class Metered(WrapperModel):
 
 
 @dataclass
-class Check:
-    name: str
-    passed: bool
-    why: str = ""
-
-
-@dataclass
-class Run:
-    case: str
-    run: int
+class Run(harness.Run):
     sent: list[dict] = field(default_factory=list)
     """{via, text} each."""
     started: list[dict] = field(default_factory=list)
     """{kind, goal} each."""
     called: list[str] = field(default_factory=list)
-    checks: list[Check] = field(default_factory=list)
-    seconds: float = 0.0
-    """From the event arriving to the reply going out: the twin's reader, then the orchestrator."""
     calls: list[Call] = field(default_factory=list)
-    error: str = ""
-
-    @property
-    def passed(self) -> bool:
-        return not self.error and all(c.passed for c in self.checks)
 
     @property
     def cost(self) -> float:
         return sum(c.cost for c in self.calls)
 
+    def shown(self) -> str:
+        return f"sent: {_vias(self.sent)}" if self.sent else ""
 
-class Verdict(BaseModel):
-    criterion: str
-    passed: bool
-    why: str
-    """One sentence."""
+    def saved(self) -> dict:
+        return {**super().saved(), "cost": self.cost}
 
 
 class Recorded(Channel):
@@ -227,8 +203,7 @@ class Here:
         return Choice(thread=self._thread)
 
 
-async def turn(case: dict, number: int, quick, judge, connected: str) -> Run:
-    result = Run(case["name"], number)
+async def turn(case: dict, result: Run, quick, judge, connected: str) -> None:
     METER.set(result.calls)
     with tempfile.TemporaryDirectory() as folder:
         store = Store(Path(folder))
@@ -265,13 +240,10 @@ async def turn(case: dict, number: int, quick, judge, connected: str) -> Run:
         )
         event = _arriving(case, store, sms)
         before, known = len(thread_store.history(thread.id)), {t.id for t in store.tasks()}
-        started = time.monotonic()
+        started = time.monotonic()  # from the event arriving to the reply going out
         try:
             await orchestrator.handle(event)
             result.seconds = round(time.monotonic() - started, 1)
-        except Exception as error:
-            result.error = f"{type(error).__name__}: {error}"
-            return result
         finally:
             tasks.notify = None  # the turn is all that's measured: whatever it set going is stopped, quietly
             for task in store.tasks():
@@ -291,12 +263,7 @@ async def turn(case: dict, number: int, quick, judge, connected: str) -> Run:
     check(case, result, event.reply_to.channel)
     criteria = [*case.get("judge", []), *([HUMAN, TRUE] if result.sent else [])]
     if criteria:
-        try:
-            verdicts = (await judge.run(_judged(case, result, criteria, notes))).output
-            result.checks += [Check(f"judge: {v.criterion}", v.passed, v.why) for v in verdicts]
-        except Exception as error:
-            result.error = f"judge: {type(error).__name__}: {error}"
-    return result
+        result.checks += await harness.judge(judge, JUDGE, _judged(case, result, notes), criteria)
 
 
 def check(case: dict, result: Run, via: str) -> None:
@@ -326,49 +293,16 @@ def check(case: dict, result: Run, via: str) -> None:
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("filter", nargs="?", default="", help="only cases whose name contains this")
-    parser.add_argument("--runs", type=int, default=3)
-    parser.add_argument("--judge", default=config.model(), help="the judge's model (default ARCHANGEL_MODEL)")
-    parser.add_argument("--id", default=f"{datetime.now():%Y%m%d-%H%M%S}", help="the results file's name")
-    args = parser.parse_args()
+    args, spec = harness.start(__doc__, HERE)
     logging.getLogger("agent").setLevel(logging.CRITICAL)  # a stand-in's cancelled task is logged as a failure
-    pydantic_ai.BANNER_ENABLED = False
-
-    spec = tomllib.loads((HERE / "cases.toml").read_text())
-    cases = [c for c in spec["case"] if args.filter in c["name"]]
     quick = Metered(openrouter(config.chat_model(), think=False))  # as `__main__` makes it
-    judge = Agent(openrouter(args.judge), output_type=list[Verdict], instructions=JUDGE)
-    limit = asyncio.Semaphore(PARALLEL)
+    one = partial(turn, quick=quick, judge=openrouter(args.judge), connected=spec["connected"])
+    await harness.run(args, HERE, spec["case"], Run, one, totals=totals, model=config.chat_model())
 
-    async def one(case: dict, number: int) -> Run:
-        async with limit:
-            return await turn(case, number, quick, judge, spec["connected"])
 
-    print(f"{len(cases)} cases × {args.runs} runs on {config.chat_model()} (judge {args.judge})…", flush=True)
-    runs = await asyncio.gather(*(one(c, n) for c in cases for n in range(args.runs)))
-
-    for case in cases:
-        mine = [r for r in runs if r.case == case["name"]]
-        passed = sum(r.passed for r in mine)
-        print(f"{'✓' if passed == len(mine) else '✗'} {passed}/{len(mine)}  {_median(mine):>4}s  {case['name']}")
-        for r in mine:
-            if r.error:
-                print(f"      error: {r.error}")
-            for c in r.checks:
-                if not c.passed:
-                    print(f"      ✗ {c.name}" + (f": {c.why}" if c.why else ""))
-            if not r.passed and r.sent:
-                print(f"        sent: {_vias(r.sent)}")
+def totals(runs: list[Run]) -> str:
     cost = sum(r.cost for r in runs) / max(len(runs), 1)
-    print(f"\n{sum(r.passed for r in runs)}/{len(runs)} runs passed, {_median(runs)}s a turn, ${cost:.4f} a turn")
-
-    RESULTS.mkdir(exist_ok=True)
-    out = RESULTS / f"{args.id}.json"
-    runs_out = [{**asdict(r), "passed": r.passed, "cost": r.cost} for r in runs]
-    report = {"model": config.chat_model(), "judge": args.judge, "cases": cases, "runs": runs_out}
-    out.write_text(json.dumps(report, indent=1, ensure_ascii=False))
-    print(f"Every run: {out}")
+    return f", {harness.median(runs)}s a turn, ${cost:.4f} a turn"
 
 
 def _arriving(case: dict, store: Store, sms: Recorded) -> Event:
@@ -380,7 +314,7 @@ def _arriving(case: dict, store: Store, sms: Recorded) -> Event:
     return TaskUpdate(task)
 
 
-def _judged(case: dict, result: Run, criteria: list[str], notes: str) -> str:
+def _judged(case: dict, result: Run, notes: str) -> str:
     said = [
         line
         for owner, answer in case.get("history", [])
@@ -400,7 +334,6 @@ def _judged(case: dict, result: Run, criteria: list[str], notes: str) -> str:
             "Tasks when it arrived:\n" + ("\n".join(tasks) or "none"),
             f"What arrived:\n{arrived}",
             "What Archangel did:\n" + "\n".join(f"- {d}" for d in did),
-            "Criteria, one verdict each:\n" + "\n".join(f"- {c}" for c in criteria),
         ]
     )
 
@@ -422,11 +355,6 @@ def _text(message: Message) -> str:
 
 def _vias(sent: list[dict]) -> str:
     return "; ".join(f"{s['via']}: {s['text']!r}" for s in sent) or "nothing"
-
-
-def _median(runs: list[Run]) -> float:
-    done = sorted(r.seconds for r in runs if not r.error)
-    return done[len(done) // 2] if done else 0.0
 
 
 if __name__ == "__main__":

@@ -133,7 +133,7 @@ Human-in-the-loop: the pilot pauses via Pydantic AI deferred tools (`ApprovalReq
 
 **Investigating a run:** the task's steps and screens in the control panel, then `tail -100 apps/agent/logs/latest/agent.log`. `jev` lines show Jev's raw answers (noul, box, confidence).
 
-Tests use `FunctionModel` and `httpx.MockTransport`; no API calls. Shared fakes in `tests/fakes.py` (`fakes.threads(store)`: real threads with a router that carries on the latest, as one conversation did); the `store` fixture is a fresh store in a temp dir. The twin, the thread router, the writing styles and the conversation also have evals on a real model, against a made-up owner, never the real one (`apps/agent/evals/twin/`, `threads/`, `styles/`, `conversation/`; `docs/twin.md#evals`, `docs/threads.md#evals`, `docs/styles.md#evals`, `docs/agent.md#evals`).
+Tests use `FunctionModel` and `httpx.MockTransport`; no API calls. Shared fakes in `tests/fakes.py` (`fakes.threads(store)`: real threads with a router that carries on the latest, as one conversation did); the `store` fixture is a fresh store in a temp dir. The twin, the thread router, the writing styles and the conversation also have evals on a real model, against a made-up owner, never the real one (`apps/agent/evals/twin/`, `threads/`, `styles/`, `conversation/`, each its own world, `run()` and `check()` on `evals/harness.py`; `docs/twin.md#evals`, `docs/threads.md#evals`, `docs/styles.md#evals`, `docs/agent.md#evals`).
 
 Jev gotcha: through OpenRouter, images must be `{"type": "image_url", "image_url": {"url": "data:…"}}` in `state`; TypeSafe's `assets` format is silently ignored.
 

@@ -1,43 +1,36 @@
-"""Runs the twin's evals on a real model: `just twin-eval [name filter] [--runs N]`, or from the panel's Evals tab.
+"""Runs the twin's evals on a real model: `just twin-eval [name filter] [--runs N] [--judge model]`, or from the panel's
+Evals tab.
 
-Each case runs several times on a fresh copy of its graph (models vary run to run, so a case is a pass rate, not a
-pass); runs go side by side. Plain checks are code; criteria a model must weigh go to a judge. Everything is saved
-to `results/<id>.json` as each run finishes (the Evals tab shows it as it fills): the cases, the graphs they start
-from, and per run its input, answer, the writer's edits, every check, and the graph it ended with.
+Each case runs on a fresh copy of its graph. Plain checks are code; criteria a model must weigh go to a judge. The
+results file (the Evals tab shows it as it fills) also has the graphs the cases start from, and per run its input,
+answer, the writer's edits, every check, and the graph it ended with.
 """
 
-import argparse
 import asyncio
-import json
-import logging
 import sqlite3
 import time
-import tomllib
 from dataclasses import asdict, dataclass, field
-from datetime import datetime
+from datetime import date
+from functools import partial
 
 from agent import config
+from agent.models import openrouter
 from agent.twin.graph import ROOT, Graph
 from agent.twin.writer import Episode
-from evals.twin import GRAPHS, HERE, Watched, draw, judge, load, models, twin
+from evals import harness
+from evals.harness import Check
+from evals.twin import GRAPHS, HERE, draw, load, twin
 
-PARALLEL = 6
-RESULTS = HERE / "results"
 READS = ("hear", "brief", "ask")
 
-
-@dataclass
-class Check:
-    name: str
-    passed: bool
-    why: str = ""
-    """The judge's reason, or what was found."""
+JUDGE = """You grade one test of an AI assistant's "context twin": a graph of markdown pages about its owner, read by \
+a reader agent (which briefs other agents in a few lines, or says nothing) and grown by a writer agent (which keeps \
+only what's lasting about the owner and usually changes nothing). For each criterion, decide whether it holds, from \
+the evidence given. Be strict about the criterion, and only the criterion: style you'd change isn't a failure."""
 
 
 @dataclass
-class Run:
-    case: str
-    run: int
+class Run(harness.Run):
     kind: str = ""
     """hear, brief or ask: how the reader was asked; "" if only the writer ran."""
     input: str = ""
@@ -45,52 +38,44 @@ class Run:
     opened: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     changes: list[dict] = field(default_factory=list)
-    checks: list[Check] = field(default_factory=list)
     graph: dict = field(default_factory=dict)
     """The graph afterwards."""
-    seconds: float = 0.0
-    error: str = ""
 
-    @property
-    def passed(self) -> bool:
-        return not self.error and all(c.passed for c in self.checks)
+    def shown(self) -> str:
+        return f"answer: {self.answer[:300]!r}" if self.answer else ""
 
 
-async def run(case: dict, number: int, judge_model) -> Run:
-    result, started = Run(case["name"], number), time.monotonic()
-    try:
-        graph, reader, writer = twin(sqlite3.connect(":memory:"), GRAPHS / f"{case.get('graph', 'alex')}.toml")
-        before, nodes_before = len(graph.history()), len(graph.nodes())
-        for said in case.get("say", []):
-            result.notes.append(await writer.notice(Episode(said, "chat")))
-        changes = graph.history()[: len(graph.history()) - before][::-1]
-        result.changes = [
-            {"node": c.node, "what": c.what, "before": c.before, "after": c.after, "said": c.said} for c in changes
+async def run(case: dict, result: Run, judge) -> None:
+    started = time.monotonic()
+    graph, reader, writer = twin(sqlite3.connect(":memory:"), GRAPHS / f"{case.get('graph', 'alex')}.toml")
+    before, nodes_before = len(graph.history()), len(graph.nodes())
+    for said in case.get("say", []):
+        result.notes.append(await writer.notice(Episode(said, "chat")))
+    changes = graph.history()[: len(graph.history()) - before][::-1]
+    result.changes = [
+        {"node": c.node, "what": c.what, "before": c.before, "after": c.after, "said": c.said} for c in changes
+    ]
+
+    if kind := next((k for k in READS if k in case), ""):
+        graph.opened.clear()
+        result.kind, result.input = kind, case[kind]
+        result.answer = await getattr(reader, kind)(case[kind])
+        result.opened = graph.opened[1:] if graph.opened[:1] == [ROOT] else graph.opened  # the root comes free
+    result.seconds = round(time.monotonic() - started, 1)
+    result.graph = shape(graph)
+    check(case, result, len(graph.nodes()) - nodes_before, graph)
+
+    if criteria := case.get("judge"):
+        evidence = [
+            f"Today is {date.today():%A %d %B %Y}.",
+            f"The owner said (to the writer, in order): {case['say']}" if case.get("say") else "",
+            f"The writer's changes: {_changes(result) or 'none'}" if case.get("say") else "",
+            f"The reader was given ({kind}): {result.input}\nIts answer: {result.answer or '(nothing relevant)'}"
+            if kind
+            else "",
+            f"The graph afterwards:\n{draw(graph)}",
         ]
-
-        if kind := next((k for k in READS if k in case), ""):
-            graph.opened.clear()
-            result.kind, result.input = kind, case[kind]
-            result.answer = await getattr(reader, kind)(case[kind])
-            result.opened = graph.opened[1:] if graph.opened[:1] == [ROOT] else graph.opened  # the root comes free
-        result.seconds = round(time.monotonic() - started, 1)
-        result.graph = shape(graph)
-        check(case, result, len(graph.nodes()) - nodes_before, graph)
-
-        if criteria := case.get("judge"):
-            evidence = [
-                f"The owner said (to the writer, in order): {case['say']}" if case.get("say") else "",
-                f"The writer's changes: {_changes(result) or 'none'}" if case.get("say") else "",
-                f"The reader was given ({kind}): {result.input}\nIts answer: {result.answer or '(nothing relevant)'}"
-                if kind
-                else "",
-                f"The graph afterwards:\n{draw(graph)}",
-            ]
-            for verdict in await judge(judge_model, criteria, "\n\n".join(part for part in evidence if part)):
-                result.checks.append(Check(f"judge: {verdict.criterion}", verdict.passed, verdict.why))
-    except Exception as error:
-        result.error = f"{type(error).__name__}: {error}"
-    return result
+        result.checks += await harness.judge(judge, JUDGE, "\n\n".join(part for part in evidence if part), criteria)
 
 
 def check(case: dict, result: Run, new_nodes: int, graph: Graph) -> None:
@@ -125,77 +110,15 @@ def _changes(result: Run) -> list[str]:
 
 
 async def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("filter", nargs="?", default="", help="only cases whose name contains this")
-    parser.add_argument("--runs", type=int, default=3)
-    parser.add_argument("--id", default=f"{datetime.now():%Y%m%d-%H%M%S}", help="the results file's name")
-    args = parser.parse_args()
-    logging.getLogger("agent").setLevel(logging.ERROR)  # a model's invalid call it then fixes is part of the run
-
-    cases = [c for c in tomllib.loads((HERE / "cases.toml").read_text())["case"] if args.filter in c["name"]]
+    args, spec = harness.start(__doc__, HERE)
     graphs = {}
-    for name in {c.get("graph", "alex") for c in cases}:
-        start = Watched(sqlite3.connect(":memory:"))
-        load(start, GRAPHS / f"{name}.toml")
+    for name in {c.get("graph", "alex") for c in spec["case"]}:
+        load(start := Graph(sqlite3.connect(":memory:")), GRAPHS / f"{name}.toml")
         graphs[name] = shape(start)
-    report = {
-        "id": args.id,
-        "started": time.time(),
-        "finished": None,
-        "model": config.model(),
-        "reader": config.chat_model(),
-        "filter": args.filter,
-        "runs": args.runs,
-        "cases": cases,
-        "graphs": graphs,
-        "results": [],
-    }
-    out = RESULTS / f"{args.id}.json"
-    RESULTS.mkdir(exist_ok=True)
-
-    def save() -> None:
-        partial = out.with_suffix(".tmp")  # whole or not at all: the panel may be reading it
-        partial.write_text(json.dumps(report, indent=1, ensure_ascii=False, default=_plain))
-        partial.replace(out)
-
-    save()
-    judge_model = models()[1]
-    limit = asyncio.Semaphore(PARALLEL)
-
-    async def one(case: dict, number: int) -> Run:
-        async with limit:
-            result = await run(case, number, judge_model)
-        report["results"].append(result)
-        save()
-        return result
-
-    print(f"{len(cases)} cases × {args.runs} runs…", flush=True)
-    runs = await asyncio.gather(*(one(c, n) for c in cases for n in range(args.runs)))
-    report["finished"] = time.time()
-    save()
-
-    total = 0
-    for case in cases:
-        mine = [r for r in runs if r.case == case["name"]]
-        passed = sum(r.passed for r in mine)
-        total += passed
-        seconds = sorted(r.seconds for r in mine)[len(mine) // 2]
-        print(f"{'✓' if passed == len(mine) else '✗'} {passed}/{len(mine)}  {seconds:>5}s  {case['name']}")
-        for r in mine:
-            if r.error:
-                print(f"      error: {r.error}")
-            for c in r.checks:
-                if not c.passed:
-                    print(f"      ✗ {c.name}" + (f": {c.why}" if c.why else ""))
-            if not r.passed and r.answer:
-                print(f"        answer: {r.answer[:300]!r}")
-    print(f"\n{total}/{len(runs)} runs passed")
-    print(f"Every run: {out} (and the panel's Evals tab, locally)")
-
-
-def _plain(value: object) -> dict:
-    """A run as JSON, with whether it passed."""
-    return {**asdict(value), "passed": value.passed} if isinstance(value, Run) else asdict(value)
+    one = partial(run, judge=openrouter(args.judge))
+    await harness.run(
+        args, HERE, spec["case"], Run, one, model=config.model(), reader=config.chat_model(), graphs=graphs
+    )
 
 
 if __name__ == "__main__":
