@@ -3,13 +3,13 @@ it carries on or a new one, so the orchestrator sees that thread's history and n
 threads (summaries, or how unfinished ones end) and searches the rest when the owner refers back further."""
 
 import time
-from datetime import date
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent, ModelRetry
 from pydantic_ai.models import Model
 
 from agent import logs
+from agent.clock import today
 from agent.models import Instructions
 from agent.threads.store import Found, Thread, ThreadStore
 from agent.threads.text import ago, lines
@@ -46,7 +46,7 @@ class Router:
             model,
             name="thread router",
             output_type=Choice,
-            instructions=[instructions, lambda: f"Today is {date.today():%A %d %B %Y}."],
+            instructions=[instructions, today],
             tools=[search_threads],
             retries=2,
         )

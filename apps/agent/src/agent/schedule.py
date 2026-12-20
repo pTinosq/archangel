@@ -30,6 +30,7 @@ from zoneinfo import ZoneInfo
 from cronsim import CronSim, CronSimError
 
 from agent import activity
+from agent.background import Background
 from agent.messages import Address
 
 log = logging.getLogger(__name__)
@@ -77,7 +78,7 @@ class Schedule:
         self._db = db
         self._clock = clock
         self._changed = asyncio.Event()
-        self._firing: set[asyncio.Task] = set()
+        self._firing = Background()
         db.execute(
             """CREATE TABLE IF NOT EXISTS schedule (
                 id INTEGER PRIMARY KEY, due REAL, what TEXT, said TEXT, channel TEXT, address TEXT, thread INTEGER,
@@ -163,9 +164,7 @@ class Schedule:
                         self._db.execute(
                             "UPDATE schedule SET fired = ?, runs = ? WHERE id = ?", (now, job.runs, job.id)
                         )
-                task = asyncio.create_task(self._fire(fire, job), context=activity.new_request("schedule"))
-                self._firing.add(task)
-                task.add_done_callback(self._firing.discard)
+                self._firing.start(self._fire(fire, job), context=activity.new_request("schedule"))
             soonest = next(iter(self.upcoming()), None)
             wait = min(CHECK, soonest.due - now) if soonest else CHECK
             with contextlib.suppress(TimeoutError):

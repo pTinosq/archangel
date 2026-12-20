@@ -5,7 +5,6 @@ on their phone in between. The latest is kept, with when, so a recent one is reu
 orchestrator as a notice, to carry on with whatever needed it.
 """
 
-import asyncio
 import logging
 import time
 from collections.abc import Awaitable, Callable
@@ -15,6 +14,7 @@ import httpx
 from fastapi import Response
 from pydantic import BaseModel
 
+from agent.background import Background
 from agent.events import Event, Notice
 from agent.links import Links
 from agent.messages import Address
@@ -42,7 +42,7 @@ class Whereabouts:
         self._store = store
         self._links = links
         self._client = client or httpx.AsyncClient(timeout=10, headers={"User-Agent": "Archangel"})
-        self._telling: set[asyncio.Task] = set()
+        self._telling = Background()
 
         if links:  # no public address: no page to share from
 
@@ -70,9 +70,7 @@ class Whereabouts:
         self._store.save_location(location)
         log.info("The owner shared where they are")
         # Not waited for: the orchestrator may be busy, and the page only needs to know it arrived.
-        telling = asyncio.create_task(self.notify(Notice(f"The owner shared where they are: {location}", to)))
-        self._telling.add(telling)
-        telling.add_done_callback(self._telling.discard)
+        self._telling.start(self.notify(Notice(f"The owner shared where they are: {location}", to)))
 
     async def _address(self, at: Shared) -> str:
         try:

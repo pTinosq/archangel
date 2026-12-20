@@ -9,6 +9,7 @@ import logging
 from collections.abc import Awaitable, Callable
 
 from agent import activity
+from agent.background import Background
 from agent.channels import Channel
 from agent.events import Event, OwnerMessage
 from agent.messages import Address, Message
@@ -25,7 +26,7 @@ class Gateway:
         for name in self._channels:
             activity.declare(name, "channel")
         self._store = store
-        self._running: set[asyncio.Task] = set()
+        self._handling = Background()
 
     @property
     def channels(self) -> list[str]:
@@ -49,14 +50,12 @@ class Gateway:
                 handling = self._handle(handle, message, line)
             else:  # a notice: no one said it, so it isn't in the transcript
                 handling = handle(message)
-            task = asyncio.create_task(handling, context=activity.new_request("gateway"))
-            self._running.add(task)
-            task.add_done_callback(self._running.discard)
+            self._handling.start(handling, context=activity.new_request("gateway"))
 
         async with asyncio.TaskGroup() as group:
             for channel in self._channels.values():
                 group.create_task(channel.start(deliver))
-        await asyncio.gather(*self._running)
+        await self._handling.idle()
 
     async def send(self, message: Message) -> None:
         if not message.text.strip() and not message.images:  # a model with nothing to say; Twilio rejects empties

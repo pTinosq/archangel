@@ -3,6 +3,7 @@ import asyncio
 from pydantic_ai import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
+from agent.messages import text_of
 from agent.reports import Report, Reporter
 
 
@@ -25,8 +26,6 @@ def test_a_report_is_a_cover_then_numbered_phone_shaped_pages():
 
 
 def test_a_stored_report_reads_back_as_text():
-    from agent.reports import text_of
-
     report = Report(
         tldr="Dachshunds.",
         title="Hunting dogs",

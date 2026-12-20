@@ -7,11 +7,13 @@ import pytest
 from pydantic_ai import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
+from agent import background
 from agent.channels.email import Account, EmailChannel, Resend, forwarded_from, outbox, signature
 from agent.events import Notice
 from agent.helper import Helper
 from agent.messages import Address, Image, Message, Text
 from agent.runs import Answer
+from agent.store import Status
 from agent.web import Web
 
 SECRET = "whsec_" + "c2VjcmV0LWtleS1mb3ItdGVzdHM="
@@ -86,7 +88,7 @@ class Mail:
                 transport=httpx.ASGITransport(self.web.finish()), base_url="http://localhost"
             ) as c:
                 response = await c.post("/email/inbound", content=raw, headers=headers)
-            await asyncio.gather(*self.channel._receiving)
+            await background.idle()
             return response
 
         return asyncio.run(go())
@@ -240,12 +242,12 @@ def test_email_to_anyone_else_waits_for_the_owners_ok_with_the_draft(store):
         return asyncio.run(helper.run("Email Sam the details", lambda text, screen: None, **resume))
 
     waiting = run()
-    assert waiting.status == "needs_approval" and mail.sent == []
+    assert waiting.status == Status.NEEDS_APPROVAL and mail.sent == []
     assert waiting.report == (
         'Approve: email sam@example.com, "Friday":\nHi Sam, Friday\'s at 8 at Riverside Hall.\n—?'
     )
     done = run(paused=waiting.run, answer=Answer("yes", approved=True))
-    assert (done.status, done.report) == ("done", "Sent to sam@example.com.")
+    assert (done.status, done.report) == (Status.DONE, "Sent to sam@example.com.")
     assert [(m["to"], m["subject"]) for m in mail.sent] == [(["sam@example.com"], "Friday")]
 
 
@@ -254,7 +256,7 @@ def test_email_to_the_owner_needs_no_ok(store):
     note = {"to": "owner.work@example.org", "subject": "Notes", "body": "Here are the notes."}
     helper = Helper(scripted(("send_email", note)), Nothing(), toolsets=[outbox(mail.resend)], own="email")
     outcome = asyncio.run(helper.run("Email me the notes at work", lambda text, screen: None))
-    assert outcome.status == "done" and mail.sent[0]["to"] == ["owner.work@example.org"]
+    assert outcome.status == Status.DONE and mail.sent[0]["to"] == ["owner.work@example.org"]
 
 
 GMAIL = (

@@ -8,19 +8,17 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import date
 from html import escape, unescape
-from html.parser import HTMLParser
 
 from pydantic import BaseModel, Field, PrivateAttr
 from pydantic_ai import Agent, RunContext, ToolReturn
 from pydantic_ai.models import Model
 
 from agent import logs
-from agent.messages import Image
+from agent.messages import IMAGE_TYPES, Image
 from agent.models import Instructions, content
 from agent.research import Researcher
 
-MAX_IMAGES = 8
-EXTENSIONS = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif"}
+MAX_IMAGES = 8  # in a report
 
 INSTRUCTIONS = """Write a report on the topic from the material, for a busy person reading on a phone, in pages \
 like a PDF's, each one phone screen: about 120 words, or a short table. The answer first, then what backs it up, \
@@ -110,9 +108,9 @@ async def add_image(ctx: RunContext[Gathering], source: str, alt: str) -> ToolRe
         image = gathering.supplied[n - 1] if 0 < n <= len(gathering.supplied) else None
     else:
         image = await gathering.researcher.image(source.strip()) if gathering.researcher else None
-    if not image or image.media_type not in EXTENSIONS:
+    if not image or image.media_type not in IMAGE_TYPES:
         return f"Couldn't get {source}: not a picture, not public, too big or gone. Try another, or go without."
-    name = f"img{len(gathering.kept) + 1}{EXTENSIONS[image.media_type]}"
+    name = f"img{len(gathering.kept) + 1}.{IMAGE_TYPES[image.media_type]}"
     gathering.kept[name] = image
     return ToolReturn(f"Added as {name} ({alt}). Look at it: if it isn't right, don't use it.", content=[content(image)])
 
@@ -160,49 +158,6 @@ def _pictures(page: str, names: set[str], at: str) -> str:
         return f'<figure><img src="{escape(at + src)}" alt="{alt}" loading="lazy">{caption}</figure>'
 
     return _IMG.sub(figure, page)
-
-
-def text_of(html: str) -> str:
-    """A saved report's words, for Archangel to read: one line per paragraph, list item or table row, links with
-    their address. Only the finished HTML is kept, so this is what makes every stored report readable."""
-    reader = _Text()
-    reader.feed(html)
-    lines = ("".join(reader.out).split("\n"))
-    return "\n".join(line for line in (" ".join(line.split()) for line in lines) if line)
-
-
-class _Text(HTMLParser):
-    BLOCKS = {"p", "h1", "h2", "h3", "li", "tr", "section", "table"}
-    LAYOUT = {"style", "title", "footer"}  # and the running head: not the report's content
-
-    def __init__(self):
-        super().__init__()
-        self.out: list[str] = []
-        self._skipping: str | None = None  # the tag being skipped; its own kind nests no deeper in our pages
-        self._hrefs: list[str | None] = []
-
-    def handle_starttag(self, tag, attrs):
-        attrs = dict(attrs)
-        if not self._skipping and (tag in self.LAYOUT or "running" in (attrs.get("class") or "").split()):
-            self._skipping = tag
-        if tag == "a":
-            self._hrefs.append(attrs.get("href"))
-        if tag in self.BLOCKS:
-            self.out.append("\n")
-        if tag in ("td", "th"):
-            self.out.append(" | ")
-
-    def handle_endtag(self, tag):
-        if tag == "a" and self._hrefs and (href := self._hrefs.pop()) and not self._skipping:
-            self.out.append(f" ({href})")
-        if tag == self._skipping:
-            self._skipping = None
-        if tag in self.BLOCKS:
-            self.out.append("\n")
-
-    def handle_data(self, data):
-        if not self._skipping:
-            self.out.append(data)
 
 
 def _footer(n: int, total: int) -> str:

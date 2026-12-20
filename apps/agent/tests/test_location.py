@@ -4,6 +4,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from agent import background
 from agent.events import Event, Notice
 from agent.links import Links
 from agent.location import Whereabouts
@@ -48,7 +49,7 @@ class Owner:
             transport = httpx.ASGITransport(self.app)
             async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as client:
                 response = await client.request(method, _local(link), **kwargs)
-            await asyncio.sleep(0)  # the orchestrator is told in the background
+            await background.idle()  # the orchestrator is told in the background
             return response
 
         return asyncio.run(go())

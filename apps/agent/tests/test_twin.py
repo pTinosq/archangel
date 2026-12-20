@@ -3,7 +3,7 @@ import asyncio
 from pydantic_ai import ModelResponse, RetryPromptPart, TextPart, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
-from agent import activity
+from agent import activity, background
 from agent.messages import Address, Message, Text
 from agent.twin import QUIET, Twin
 from agent.twin.graph import ROOT, Graph
@@ -158,7 +158,7 @@ def test_remember_is_written_at_once_and_not_announced(store):
 
     async def scenario():
         found.remember("remember my mum is Helen")
-        await found.idle()
+        await background.idle()
 
     asyncio.run(scenario())
     assert writer.read == [Episode("The owner asked: remember my mum is Helen", "chat")] and told == []

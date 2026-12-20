@@ -8,7 +8,7 @@ from pathlib import Path
 import httpx
 from fakes import FakeHelper, FakePilot, FakeReporter, FakeResearcher, FakeSummariser, threads
 
-from agent import activity, web
+from agent import activity, background, web
 from agent.channels import panel
 from agent.channels.login import GitHub
 from agent.channels.panel import MAX_IMAGE_BYTES, PanelChannel
@@ -95,7 +95,7 @@ def test_tasks_steps_and_screens(store):
     async def start():
         tasks = Tasks(store, {"phone": FakePilot()}, FakeResearcher(), FakeReporter(), FakeHelper())
         tasks.start("post hello", Address("cli", "local"))
-        await tasks.idle()
+        await background.idle()
 
     asyncio.run(start())
     panel = Panel(store)
@@ -182,7 +182,7 @@ def test_research_reports_are_pages_that_run_nothing(store):
     async def start():
         tasks = Tasks(store, {"phone": FakePilot()}, FakeResearcher(), FakeReporter(), FakeHelper())
         tasks.start("the best funds", Address("cli", "local"), "research")
-        await tasks.idle()
+        await background.idle()
 
     asyncio.run(start())
     panel = Panel(store)
@@ -200,7 +200,7 @@ def test_a_report_opens_for_anyone_only_once_made_public(store):
         tasks = Tasks(store, {"phone": FakePilot()}, FakeResearcher(), FakeReporter(), FakeHelper())
         tasks.start("the best funds", Address("cli", "local"), "research")
         tasks.start("open WhatsApp", Address("cli", "local"))
-        await tasks.idle()
+        await background.idle()
 
     asyncio.run(start())
     panel = Panel(store, GitHub("id", "secret", "owner"))

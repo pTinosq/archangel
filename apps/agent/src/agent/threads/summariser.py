@@ -1,13 +1,13 @@
 """The summariser: a finished thread in, a short summary and a title out, so the router can tell what an old thread
 was about without reading it, and the owner's "how much were they again?" is answered from it."""
 
-from datetime import date
 
 from pydantic import BaseModel, Field
 from pydantic_ai import Agent
 from pydantic_ai.models import Model
 
 from agent import logs
+from agent.clock import today
 from agent.models import Instructions
 from agent.threads.store import Thread
 
@@ -31,7 +31,7 @@ class Summariser:
             model,
             name="thread summariser",
             output_type=Summary,
-            instructions=[instructions, lambda: f"Today is {date.today():%A %d %B %Y}."],
+            instructions=[instructions, today],
         )
 
     async def summarise(self, thread: Thread, said: list[str], before: str = "") -> Summary:

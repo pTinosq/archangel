@@ -25,6 +25,7 @@ from agent.connectors import (
 )
 from agent.helper import Helper
 from agent.runs import Answer
+from agent.store import Status
 
 SITE = "https://archangel.test"
 
@@ -219,7 +220,7 @@ def run(helper: Helper, steps: list[str], **resume):
 def test_read_only_tools_run_freely():
     steps = []
     outcome = run(Helper(scripted(("notion_search", {"query": "notes"})), Notion()), steps)
-    assert (outcome.status, outcome.report) == ("done", "Found notes.")
+    assert (outcome.status, outcome.report) == (Status.DONE, "Found notes.")
     assert steps == ["Started.", 'Notion: search {"query": "notes"}']
     calls = [(n.source, n.target, n.dir, n.target_role) for n in activity._recent if n.kind == "service"]
     assert calls == [("helper", "notion", "tx", "service"), ("notion", "helper", "rx", "agent")]  # for the cockpit
@@ -230,17 +231,17 @@ def test_anything_else_waits_for_the_owner_and_runs_once_approved():
     helper = Helper(scripted(("notion_create_page", {"title": "Ideas"})), notion)
 
     waiting = run(helper, [])
-    assert (waiting.status, waiting.report) == ("needs_approval", 'Approve: Notion: create_page {"title": "Ideas"}?')
+    assert (waiting.status, waiting.report) == (Status.NEEDS_APPROVAL, 'Approve: Notion: create_page {"title": "Ideas"}?')
     assert notion.done == []
 
     done = run(helper, [], paused=waiting.run, answer=Answer("yes", approved=True))
-    assert (done.status, notion.done) == ("done", ["Ideas"])
+    assert (done.status, notion.done) == (Status.DONE, ["Ideas"])
 
 
 def test_a_service_that_wont_connect_sits_out_the_run():
     notion, steps = Notion(failing=timed_out()), []
     outcome = run(Helper(scripted(), notion), steps)
-    assert outcome.status == "done"
+    assert outcome.status == Status.DONE
     assert notion.signed_out == []
     assert "Couldn't reach Notion; it'll be tried again next time." in steps
 
@@ -317,7 +318,7 @@ def test_nothing_connected_is_a_failure_to_pass_on():
         def connected(self):
             return []
 
-    assert run(Helper(scripted(), Nothing()), []).status == "failed"
+    assert run(Helper(scripted(), Nothing()), []).status == Status.FAILED
 
 
 def test_several_accounts_of_a_service_live_side_by_side_in_profiles(store, tmp_path):
@@ -357,7 +358,7 @@ def test_the_helper_reads_whats_connected_from_the_store_itself(store, tmp_path)
     async def scenario():  # the store, like the agent's, opened on the thread that runs the helper
         return await Helper(FunctionModel(model), connectors).run("Latest email", lambda text, screen: None)
 
-    assert asyncio.run(scenario()).status == "done"
+    assert asyncio.run(scenario()).status == Status.DONE
     assert "personal: Gmail and Calendar [tools personal_google_…]" in seen[0]
 
 

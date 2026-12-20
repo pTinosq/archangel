@@ -3,12 +3,12 @@
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date
 
 from pydantic_ai import Agent, ModelRetry, RunContext
 from pydantic_ai.models import Model
 
 from agent import activity, logs
+from agent.clock import today
 from agent.models import Instructions
 from agent.twin.graph import ROOT, Graph, page_of
 
@@ -52,7 +52,7 @@ class Writer:
             model,
             name="twin writer",
             deps_type=Episode,
-            instructions=[instructions, lambda: f"Today is {date.today():%A %d %B %Y}."],
+            instructions=[instructions, today],
             tools=_tools(graph),
             retries=3,  # a refused edit or a stale preview is the model's to fix
         )

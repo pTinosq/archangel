@@ -3,12 +3,12 @@ carrying on with their answer. Shared by the sub-agents that can pause: the pilo
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Literal
 
 import pydantic_ai
 from pydantic_ai import DeferredToolRequests, DeferredToolResults, ToolDenied
 
 from agent.messages import Image
+from agent.store import Status
 
 
 @dataclass(frozen=True)
@@ -21,7 +21,7 @@ class Answer:
 
 @dataclass(frozen=True)
 class Outcome:
-    status: Literal["done", "gave_up", "stuck", "failed", "needs_approval", "needs_answer"]
+    status: Status
     report: str
     """What happened; when it needs the owner, what they're being asked."""
     run: pydantic_ai.Conversation | None = None

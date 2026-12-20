@@ -8,7 +8,7 @@ from agent.channels import Channel, Deliver
 from agent.messages import Address, Image, Message, Text
 from agent.reports import Report
 from agent.runs import Outcome
-from agent.store import Store
+from agent.store import Status, Store
 from agent.threads import Threads
 from agent.threads.router import Choice
 from agent.threads.store import Thread, ThreadStore
@@ -50,8 +50,8 @@ class FakePilot:
         if self.outcome:
             return self.outcome
         if not paused:
-            return Outcome("needs_approval", "Approve: post it?", run=pydantic_ai.Conversation(), screen=SCREEN)
-        return Outcome("done" if answer.approved else "gave_up", f"Owner said {answer.text}.", screen=SCREEN)
+            return Outcome(Status.NEEDS_APPROVAL, "Approve: post it?", run=pydantic_ai.Conversation(), screen=SCREEN)
+        return Outcome(Status.DONE if answer.approved else Status.FAILED, f"Owner said {answer.text}.", screen=SCREEN)
 
 
 class FakeResearcher:

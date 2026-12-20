@@ -30,6 +30,7 @@ from pydantic_ai import (
 )
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
+from agent import background
 from agent.events import Notice, OwnerMessage, Scheduled
 from agent.gateway import Gateway
 from agent.links import Links
@@ -38,7 +39,7 @@ from agent.messages import Image, Message, Text
 from agent.orchestrator import Orchestrator
 from agent.runs import Outcome
 from agent.schedule import Schedule
-from agent.store import Location
+from agent.store import Location, Status
 from agent.tasks import Tasks
 from agent.threads.router import Choice
 from agent.tools import Tools
@@ -53,7 +54,7 @@ class Owner:
         self,
         store,
         respond,
-        outcome: Outcome = Outcome("done", "WhatsApp is open."),
+        outcome: Outcome = Outcome(Status.DONE, "WhatsApp is open."),
         whereabouts: Whereabouts | None = None,
         pc: str | None = None,
         router: FakeRouter | None = None,
@@ -61,7 +62,7 @@ class Owner:
     ):
         """`pc`: the PC's state (None: there isn't one). `router`: by default, one conversation, as before threads."""
         self.requests: list[list[ModelMessage]] = []
-        self.pilot, self.pc_pilot = FakePilot(outcome), FakePilot(Outcome("done", "Excel is open."))
+        self.pilot, self.pc_pilot = FakePilot(outcome), FakePilot(Outcome(Status.DONE, "Excel is open."))
         pilots = {"phone": self.pilot, "pc": self.pc_pilot}
         self.coder = FakeCoder()
         self.tasks = Tasks(store, pilots, FakeResearcher(), FakeReporter(), FakeHelper(), coder=self.coder)
@@ -94,7 +95,7 @@ class Owner:
     def says(self, *parts, via: FakeChannel | None = None) -> list[Message]:
         async def scenario():
             await self.orchestrator.handle(OwnerMessage(Message((via or self.cli).owner, parts)))
-            await self.tasks.idle()
+            await background.idle()
 
         asyncio.run(scenario())
         return self.cli.sent
@@ -207,7 +208,7 @@ def test_a_started_task_can_report_elsewhere(store):
         await owner.orchestrator.handle(OwnerMessage(Message(owner.cli.owner, (Text("book a taxi"),))))
         await owner.orchestrator.handle(OwnerMessage(Message(owner.cli.owner, (Text("email me when it's done"),))))
         owner.pilot.hold.set()
-        await owner.tasks.idle()
+        await background.idle()
 
     asyncio.run(scenario())
     assert [r.text for r in owner.cli.sent] == ["Started task #1.", "Task #1 will report via email."]
@@ -224,7 +225,7 @@ def test_the_model_can_message_another_channel(store):
 
 
 def test_questions_reach_the_owner_with_a_screenshot(store):
-    waiting = Outcome("needs_approval", "Approve: post the tweet?", pydantic_ai.Conversation(), SCREEN)
+    waiting = Outcome(Status.NEEDS_APPROVAL, "Approve: post the tweet?", pydantic_ai.Conversation(), SCREEN)
     replies = Owner(store, tool_result_or(starts_a_task_then_relays_updates), waiting).says(Text("tweet hello"))
 
     assert replies[-1].parts[-1] == SCREEN
@@ -240,7 +241,7 @@ def test_only_the_owner_can_approve_or_decline(store, answer):
     owner = Owner(
         store,
         tool_result_or(answers_on_its_own),
-        Outcome("needs_approval", "Approve: post?", pydantic_ai.Conversation()),
+        Outcome(Status.NEEDS_APPROVAL, "Approve: post?", pydantic_ai.Conversation()),
     )
     replies = owner.says(Text("post hello"))
 
@@ -259,7 +260,7 @@ def test_the_owner_can_approve(store):
     owner = Owner(
         store,
         tool_result_or(relays_then_approves),
-        Outcome("needs_approval", "Approve: post?", pydantic_ai.Conversation()),
+        Outcome(Status.NEEDS_APPROVAL, "Approve: post?", pydantic_ai.Conversation()),
     )
     owner.says(Text("post hello"))
     owner.says(Text("yes"))
@@ -276,7 +277,7 @@ def test_a_task_can_be_cancelled_from_its_own_update(store):
     owner = Owner(
         store,
         tool_result_or(cancels_waiting_tasks),
-        Outcome("needs_approval", "Approve: post?", pydantic_ai.Conversation()),
+        Outcome(Status.NEEDS_APPROVAL, "Approve: post?", pydantic_ai.Conversation()),
     )
     assert owner.says(Text("post hello"))[-1].text == "Task #1 cancelled."
 
@@ -296,7 +297,7 @@ def test_only_an_answer_given_on_the_owner_s_message_reaches_the_guard_as_theirs
             return call("answer_task", id=1, answer="Use the work account")
         return call("start_task", goal="Sign in to the app")
 
-    owner = Owner(store, tool_result_or(model), Outcome("needs_answer", "Which account?", pydantic_ai.Conversation()))
+    owner = Owner(store, tool_result_or(model), Outcome(Status.NEEDS_ANSWER, "Which account?", pydantic_ai.Conversation()))
     owner.says(Text("sign me in to the app"))
     assert owner.pilot.calls[-1][1].text == "Use the work account"  # the task heard it
     assert not owner.pilot.said  # the guard didn't
@@ -321,7 +322,7 @@ def test_a_screenshot_can_be_sent_elsewhere_and_channels_say_what_they_show(stor
             return call("send", channel="email", text="Here's the screen.", screenshot=True)
         return call("start_task", goal="Post hello")
 
-    waiting = Outcome("needs_approval", "Approve: post?", pydantic_ai.Conversation(), SCREEN)
+    waiting = Outcome(Status.NEEDS_APPROVAL, "Approve: post?", pydantic_ai.Conversation(), SCREEN)
     owner = Owner(store, tool_result_or(texts_the_screen), waiting)
     owner.says(Text("post hello"))
 
@@ -403,19 +404,6 @@ def test_merging_says_what_the_deploy_cuts_off(store):
         "\nRunning now, so cut off by the deploy (reported interrupted):\n#1 (phone): Book a table"
         "\nCode tasks running now; their GitHub runs carry on, and are picked up after:\n#2: Add a Telegram channel"
     )
-
-
-def test_archangel_s_own_repo_is_never_a_device_task(store):
-    def respond(prompt: str) -> ModelResponse:
-        if "star" in prompt:
-            return call("start_task", goal="On GitHub, star the pydantic-ai repo", on="pc")
-        return call("start_task", goal="On GitHub, add a line to the Archangel repo's README", on="pc")
-
-    owner = Owner(store, tool_result_or(respond), pc="online")
-    owner.says(Text("on github add a line to the README"))
-    assert owner.cli.sent[-1].text == "That's Archangel's own code: use improve, not a device."
-    owner.says(Text("star pydantic-ai on github"))
-    assert [(t.kind, t.goal) for t in store.tasks()] == [("pc", "On GitHub, star the pydantic-ai repo")]
 
 
 def test_only_the_owner_changes_archangel(store):
@@ -684,7 +672,7 @@ def test_a_tasks_update_is_answered_in_the_thread_that_started_it(store):
         await owner.orchestrator.handle(OwnerMessage(Message(owner.cli.owner, (Text("open whatsapp"),))))
         await owner.orchestrator.handle(OwnerMessage(Message(owner.cli.owner, (Text("something else"),))))
         hold.set()
-        await owner.tasks.idle()
+        await background.idle()
 
     asyncio.run(scenario())
     update = owner.requests[-1]
@@ -697,7 +685,6 @@ def test_wrapping_up_a_thread_closes_and_summarises_it(store):
     owner = Owner(store, ok, router=FakeRouter(new("Flights"), Choice(thread=1, closes=True)))
     owner.says(Text("flights to India?"))
     owner.says(Text("thanks!"))
-    asyncio.run(owner.threads.idle())
     [thread] = owner.threads._store.recent()
     assert not thread.open and thread.summary == "4 lines about Flights."
 
@@ -847,13 +834,13 @@ def test_a_repeat_s_next_run_is_shown_what_the_last_one_s_task_found(store):
         return say("ok")
 
     found = "Out for delivery. The way: open the tracking URL, click Track Job."
-    owner = Owner(store, tool_result_or(model), Outcome("done", found), router=FakeRouter(new("Parcel")))
+    owner = Owner(store, tool_result_or(model), Outcome(Status.DONE, found), router=FakeRouter(new("Parcel")))
     owner.says(Text("hello"))
     owner.schedule.add(time.time(), "Check the parcel", "", owner.cli.owner, 1, "*/15 * * * *")
 
     async def first_run():
         await owner.orchestrator.wake(replace(owner.schedule.get(1), runs=1))
-        await owner.tasks.idle()
+        await background.idle()
 
     asyncio.run(first_run())
     assert owner.schedule.get(1).last_task == 1

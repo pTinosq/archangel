@@ -33,9 +33,9 @@ from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import Base64Bytes, BaseModel, Field
 
 from agent import activity, evals_tab, roadmap
-from agent.channels import Channel, Deliver
+from agent.channels import WebChannel
 from agent.connectors import Connector, Connectors, Kind
-from agent.messages import Address, Image, Message, Part, Text
+from agent.messages import MAX_IMAGE_BYTES, MAX_IMAGES, Address, Image, Message, Part, Text
 from agent.prompts import Prompt, Prompts
 from agent.schedule import Job, Schedule
 from agent.store import Line, Step, Store, Task
@@ -50,11 +50,9 @@ log = logging.getLogger(__name__)
 FOREVER = "max-age=31536000, immutable"  # an image never changes under its name
 _REPORT_PATH = re.compile(r"/reports/([0-9]+)(?:/images/[^/]+)?")
 HEARTBEAT_SECONDS = 1
-MAX_IMAGE_BYTES = 5 * 1024 * 1024  # what the models take; the panel shrinks a bigger photo before sending it
-MAX_IMAGES = 4
 
 
-class PanelChannel(Channel):
+class PanelChannel(WebChannel):
     name = "panel"
     shows = "text and pictures"
     owner = Address(name, "owner")
@@ -70,8 +68,7 @@ class PanelChannel(Channel):
         schedule: Schedule,
         web: Web,
     ):
-        self._deliver: Deliver | None = None
-        self._web = web
+        super().__init__(web)
         _routes(web.app, self, store, prompts, threads)
         _connector_routes(web.app, connectors)
         _tool_routes(web.app, tools)
@@ -90,10 +87,6 @@ class PanelChannel(Channel):
         if not web.public:  # the twin's evals: for working on it locally, never on the internet
             evals_tab.routes(web.app)
         web.share(lambda path: _public_report(store, path))
-
-    async def start(self, deliver: Deliver) -> None:
-        self._deliver = deliver
-        await self._web.closed()
 
     async def send(self, message: Message) -> None:
         pass  # the panel shows the transcript, where the gateway has already put this

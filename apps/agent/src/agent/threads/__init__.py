@@ -18,6 +18,7 @@ from pydantic_ai import ModelMessage, ModelResponse
 from pydantic_ai.toolsets import FunctionToolset
 
 from agent import activity
+from agent.background import Background
 from agent.events import Event, Notice, OwnerMessage, Scheduled, TaskUpdate
 from agent.threads.router import Router, search
 from agent.threads.store import Thread, ThreadStore
@@ -59,7 +60,7 @@ class Threads:
         self._summariser = summariser
         self._clock = clock
         self._summarising = asyncio.Lock()  # one at a time: they're background work, never urgent
-        self._pending: set[asyncio.Task] = set()
+        self._pending = Background()
         self._failed: dict[int, float] = {}  # threads whose summary failed, and when
 
     @property
@@ -85,7 +86,7 @@ class Threads:
         self._store.save(route.thread.id, messages, _size(messages))
         if route.closes:
             self._store.close(route.thread.id)
-            self._in_background(self._summarise(self._store.get(route.thread.id)))
+            self._pending.start(self._summarise(self._store.get(route.thread.id)))
 
     def describe(self, thread: Thread) -> str:
         """For the orchestrator's situation: the thread it's in, what it carries on from, and the others recent."""
@@ -140,11 +141,6 @@ class Threads:
             for thread in self._store.to_summarise(now - QUIET.total_seconds()):
                 if now - self._failed.get(thread.id, 0) >= RETRY.total_seconds():
                     await self._summarise(thread)
-
-    async def idle(self) -> None:
-        """Waits for summaries being written."""
-        while self._pending:
-            await asyncio.gather(*self._pending, return_exceptions=True)
 
     async def _route(self, event: Event) -> Route:
         if event.thread and (thread := self._store.get(event.thread)):
@@ -203,7 +199,7 @@ class Threads:
         self._store.close(full.id)
         log.info("Thread #%d is full (%d tokens): carried on in a new one", full.id, full.size)
         if full.stale:
-            self._in_background(self._summarise(self._store.get(full.id)))
+            self._pending.start(self._summarise(self._store.get(full.id)))
         return self._store.new(full.title, continues=full.id)
 
     async def _summarise(self, found: Thread) -> None:
@@ -227,11 +223,6 @@ class Threads:
             self._failed.pop(thread.id, None)
             title = summary.title.strip() or thread.title
             self._store.summarise(thread.id, title, summary.summary.strip(), thread.updated)
-
-    def _in_background(self, work) -> None:
-        task = asyncio.create_task(work)
-        self._pending.add(task)
-        task.add_done_callback(self._pending.discard)
 
 
 def _size(messages: list[ModelMessage]) -> int:

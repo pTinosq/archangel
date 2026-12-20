@@ -13,6 +13,7 @@ from datetime import datetime
 from pydantic_ai import FunctionToolset
 
 from agent import activity
+from agent.background import Background
 from agent.events import Event, Notice
 from agent.messages import Address
 from agent.store import Line, Store
@@ -40,7 +41,7 @@ class Twin:
         self.graph = graph
         self._store, self._reader, self._writer, self._owner = store, reader, writer, owner
         self._writing = asyncio.Lock()  # one episode at a time: two mustn't edit the same node at once
-        self._pending: set[asyncio.Task] = set()
+        self._pending = Background()
         self.notify: Callable[[Event], Awaitable[None]] | None = None
         store.db.execute("CREATE TABLE IF NOT EXISTS twin_read (id INTEGER PRIMARY KEY CHECK (id = 1), line INTEGER)")
         if self._read_up_to() is None:  # from now: the transcript before the twin isn't read back
@@ -111,10 +112,6 @@ class Twin:
                 done = self._write(Episode(_conversation(lines), "chat"), self._tell(said[-1].channel))
             await done.wait()
 
-    async def idle(self) -> None:
-        while self._pending:
-            await asyncio.gather(*self._pending, return_exceptions=True)
-
     def _write(self, episode: Episode, tell: Address | None = None) -> asyncio.Event:
         done = asyncio.Event()
 
@@ -132,9 +129,7 @@ class Twin:
                 worth = "Tell them in a line if it's worth a message of its own; else stay quiet."
                 await self.notify(Notice(f"You noted, from what the owner said: {note} {worth}", tell))
 
-        task = asyncio.create_task(write())
-        self._pending.add(task)
-        task.add_done_callback(self._pending.discard)
+        self._pending.start(write())
         return done
 
     def _tell(self, channel: str) -> Address | None:

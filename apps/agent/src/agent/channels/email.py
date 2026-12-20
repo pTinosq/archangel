@@ -9,7 +9,6 @@ chain goes back to the same thread, and Archangel's answer goes back in that cha
 original sender read from its content. No SDK: a few JSON calls.
 """
 
-import asyncio
 import base64
 import hashlib
 import hmac
@@ -20,16 +19,16 @@ import time
 from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from email.utils import parseaddr
-from html.parser import HTMLParser
 
 import httpx
 from fastapi import HTTPException, Request, Response
 from pydantic_ai import ApprovalRequired, RunContext
 from pydantic_ai.toolsets import FunctionToolset
 
-from agent.channels import Channel, Deliver
+from agent.background import Background
+from agent.channels import WebChannel
 from agent.events import Notice
-from agent.messages import Address, Image, Message, Part, Text
+from agent.messages import IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_IMAGES, Address, Image, Message, Part, Text, text_of
 from agent.web import Web
 
 log = logging.getLogger(__name__)
@@ -39,10 +38,6 @@ TOLERANCE = 300
 """Seconds a webhook's signature stays good: an old one replayed is refused."""
 SHOWN = 8000
 """Characters of an email's text passed on: a newsletter can run far longer."""
-IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}  # what the models read
-MAX_IMAGE_BYTES = 5 * 1024 * 1024
-MAX_IMAGES = 4
-EXTENSIONS = {"image/jpeg": "jpg", "image/png": "png", "image/gif": "gif", "image/webp": "webp"}
 MESSAGE_ID = re.compile(r"<[^<>\s]+>")
 FORWARD = re.compile(r"^\W*(?:begin\s+)?forwarded\s+(?:message|mail)\b", re.I | re.M)
 """Where Gmail, Apple Mail and Yahoo start a forwarded message."""
@@ -79,7 +74,7 @@ class Resend:
             mail["headers"] = headers
         if images:
             mail["attachments"] = [
-                {"filename": f"image-{n}.{EXTENSIONS.get(image.media_type, 'jpg')}", "content": _b64(image.data)}
+                {"filename": f"image-{n}.{IMAGE_TYPES.get(image.media_type, 'jpg')}", "content": _b64(image.data)}
                 for n, image in enumerate(images, 1)
             ]
         (await self._call("POST", "/emails", json=mail)).raise_for_status()
@@ -121,7 +116,7 @@ def signature(secret: str, id: str, timestamp: str, body: bytes) -> str:
     return "v1," + _b64(hmac.new(key, f"{id}.{timestamp}.".encode() + body, hashlib.sha256).digest())
 
 
-class EmailChannel(Channel):
+class EmailChannel(WebChannel):
     """Email with the owner, from Archangel's own address. Other people's mail is a notice the orchestrator weighs;
     writing to them is the helper's `send_email`, after the owner's OK."""
 
@@ -130,6 +125,7 @@ class EmailChannel(Channel):
     def __init__(self, resend: Resend, web: Web, db: sqlite3.Connection, allowed: Callable[[], Collection[str]]):
         """`allowed`: the senders Archangel reads mail from, as they are now (the Connectors page's "Email senders",
         lower case). Mail from anyone else is dropped before it is stored, routed or read by a model."""
+        super().__init__(web)
         account = resend.account
         self._allowed = allowed
         self.owner = Address(self.name, account.owner[0])
@@ -138,10 +134,8 @@ class EmailChannel(Channel):
             "their OK)"
         )
         self._resend = resend
-        self._web = web
         self._db = db
-        self._deliver: Deliver | None = None
-        self._receiving: set[asyncio.Task] = set()
+        self._receiving = Background()
         with db:
             db.execute(
                 """
@@ -160,14 +154,8 @@ class EmailChannel(Channel):
             event = await request.json()
             if event.get("type") == "email.received" and (id := (event.get("data") or {}).get("email_id")):
                 # Answered at once; Resend's API is called after, so a slow one can't make Resend send it again.
-                task = asyncio.create_task(self.receive(id))
-                self._receiving.add(task)
-                task.add_done_callback(self._receiving.discard)
+                self._receiving.start(self.receive(id))
             return Response(status_code=204)
-
-    async def start(self, deliver: Deliver) -> None:
-        self._deliver = deliver
-        await self._web.closed()
 
     async def receive(self, id: str) -> None:
         """Fetch a received email and pass it on: the owner's as a message, anyone else's as a notice."""
@@ -188,7 +176,7 @@ class EmailChannel(Channel):
             log.info("Dropped email %s: its sender isn't on the list", id)
             return
         subject = (mail.get("subject") or "").strip()
-        text = mail.get("text") or _plain(mail.get("html") or "")
+        text = mail.get("text") or text_of(mail.get("html") or "")
         forwarded = None if refs else forwarded_from(subject, text, self._resend.account.address)
         with self._db:
             if not self._db.execute(
@@ -328,43 +316,6 @@ def _subject(text: str) -> str:
     """For mail Archangel starts: its first line, cut at a word."""
     first = next((line.strip() for line in text.splitlines() if line.strip()), "From Archangel")
     return first if len(first) <= 70 else first[:70].rsplit(" ", 1)[0] + "…"
-
-
-def _plain(html: str) -> str:
-    parser = _Text()
-    try:
-        parser.feed(html)
-        parser.close()
-    except Exception:  # odd HTML: whatever was read so far
-        pass
-    return re.sub(r"\n\s*\n+", "\n\n", "".join(parser.text)).strip()
-
-
-class _Text(HTMLParser):
-    """An HTML-only email's words, a line per block."""
-
-    BLOCKS = {"p", "div", "br", "tr", "li", "h1", "h2", "h3", "h4", "blockquote", "table"}
-
-    def __init__(self):
-        super().__init__()
-        self.text: list[str] = []
-        self._hidden = 0
-
-    def handle_starttag(self, tag, attrs):
-        if tag in ("script", "style", "head"):
-            self._hidden += 1
-        elif tag in self.BLOCKS:
-            self.text.append("\n")
-
-    def handle_endtag(self, tag):
-        if tag in ("script", "style", "head"):
-            self._hidden = max(0, self._hidden - 1)
-        elif tag in self.BLOCKS:
-            self.text.append("\n")
-
-    def handle_data(self, data):
-        if not self._hidden:
-            self.text.append(re.sub(r"\s+", " ", data))
 
 
 def _b64(data: bytes) -> str:
