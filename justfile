@@ -80,7 +80,7 @@ style *audience:
 twin *graph:
     cd {{agent}} && uv run python -m evals.twin.sandbox {{graph}}
 
-# The twin's evals on a real model (costs a little): `just twin-eval [name filter] [--runs N]`
+# The twin's evals on a real model (costs a little): `just twin-eval [name filter] [--runs N] [--judge model]`
 twin-eval *args:
     cd {{agent}} && uv run python -m evals.twin.run {{args}}
 
@@ -92,7 +92,7 @@ threads-eval *args:
 chat-eval *args:
     cd {{agent}} && uv run python -m evals.conversation.run {{args}}
 
-# The writing styles' evals on a real model (costs a little): `just styles-eval [name filter] [--runs N]`
+# The writing styles' evals on a real model (costs a little): `just styles-eval [name filter] [--runs N] [--judge model]`
 styles-eval *args:
     cd {{agent}} && uv run python -m evals.styles.run {{args}}
 

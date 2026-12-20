@@ -127,6 +127,8 @@ Research's `search` and `read`, every connector call and every quick tool call a
 
 ## Evals
 
+Each eval runner (`apps/agent/evals/`: twin, threads, styles, conversation) builds its world and has its own `run()` and `check()`; `evals/harness.py` does the rest: the arguments (a name filter, `--runs`, `--id`, and `--judge` where there's a judge), runs side by side, every run saved to `results/<id>.json` as it finishes (one shape, the panel's Evals tab reads the twin's), the summary, and the judge.
+
 `just chat-eval [filter] [--runs N] [--judge model]` (`apps/agent/evals/conversation/`) is for choosing `ARCHANGEL_CHAT_MODEL`. Each case is one turn of the orchestrator, built as `__main__` builds it and run on the chat model (the twin's reader on it too, as in prod), for the twin evals' made-up owner. A case is the thread so far, the tasks, and what arrives: the owner's message or a task's update. Devices, connectors, the web and Claude Code are stand-ins that take any job and are still on it when the turn ends.
 
 - **Code checks:** whether it texted (quiet on news that changes nothing; otherwise once, back the way it came), the tasks it started and tools it called, length, plain text, and no machinery or tics.
