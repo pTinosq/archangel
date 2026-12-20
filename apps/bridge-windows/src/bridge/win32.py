@@ -23,7 +23,7 @@ import win32security
 import win32ts
 from PIL import Image
 
-from bridge import config
+from bridge import config, keys
 from bridge.device import CommandError, Ran
 from bridge.protocol import ErrorCode
 
@@ -223,7 +223,6 @@ MOUSE_UP = {"left": 0x0004, "right": 0x0010}
 MOUSEEVENTF_WHEEL, MOUSEEVENTF_HWHEEL = 0x0800, 0x1000
 WHEEL_DELTA = 120
 KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE = 0x0001, 0x0002, 0x0004
-VK_SHIFT, VK_CONTROL, VK_MENU, VK_RETURN, VK_TAB = 0x10, 0x11, 0x12, 0x0D, 0x09
 
 
 def _send(*inputs: INPUT) -> None:
@@ -268,7 +267,7 @@ def layout_key(char: str) -> tuple[int, list[int]] | None:
     if found == -1:
         return None
     vk, state = found & 0xFF, (found >> 8) & 0xFF
-    modifiers = [vk for bit, vk in ((1, VK_SHIFT), (2, VK_CONTROL), (4, VK_MENU)) if state & bit]
+    modifiers = [vk for bit, vk in ((1, keys.SHIFT), (2, keys.CTRL), (4, keys.ALT)) if state & bit]
     return vk, modifiers
 
 

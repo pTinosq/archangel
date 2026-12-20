@@ -23,7 +23,6 @@ For the PC to be reachable, in Settings: never sleep (or set up waking, below), 
 | `device.py` / `windows.py` | The PC behind an interface (tests use a fake); `WindowsDevice` does each command. |
 | `win32.py` | The Windows calls: GDI capture, `SendInput`, following the input desktop, processes as the signed-in user (with a time limit, for `powershell`). |
 | `keys.py` | Key names and chords to virtual-key codes. |
-| `uia.py` | The foreground window's UI Automation tree. |
 | `connection.py` | WebSocket to the relay: 15 s pings, 1–30 s jittered backoff. |
 | `config.py` | Settings: Dev and Prod relays, which is on, the PC's name, the PIN. One JSON file. |
 | `service.py` | The service: starts the bridge as SYSTEM in the session at the screen and keeps it there; install and remove. |

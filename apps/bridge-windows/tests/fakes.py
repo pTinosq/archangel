@@ -22,9 +22,6 @@ class FakeDevice:
     async def tap(self, x, y, duration_ms, button, count):
         self.calls.append(f"tap {x},{y} {duration_ms}ms {button} x{count}")
 
-    async def swipe(self, x1, y1, x2, y2, duration_ms):
-        self.calls.append(f"swipe {x1},{y1} -> {x2},{y2} {duration_ms}ms")
-
     async def scroll(self, x, y, dx, dy):
         self.calls.append(f"scroll {x},{y} by {dx},{dy}")
 
@@ -41,9 +38,6 @@ class FakeDevice:
 
     async def apps(self) -> list[Message]:
         return self.apps_listed
-
-    async def ui_tree(self) -> list[Message]:
-        return [{"class": "Window", "bounds": [0, 0, 1920, 1080]}]
 
     async def unlock(self):
         raise CommandError(ErrorCode.FAILED, "No PIN or password is set in the bridge's settings")

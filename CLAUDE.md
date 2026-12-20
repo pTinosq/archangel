@@ -170,7 +170,6 @@ minSdk 30, targetSdk 36, compileSdk 37, JDK 17. Versions in `gradle/libs.version
 | `connection.py` | 15 s pings, 1–30 s jittered backoff. |
 | `config.py` | Dev and Prod relays, name, PIN. One JSON file in `C:\ProgramData\Archangel`, readable only by administrators and SYSTEM; the PIN DPAPI-encrypted for the machine. |
 | `win32.py` | Windows-only: GDI capture, `SendInput`, the input desktop, processes as the signed-in user. |
-| `uia.py` | Windows-only: UI Automation tree. |
 | `service.py`, `settings.py` | The service; the tkinter window (Save installs and starts the service). |
 
 The lock screen and administrator prompts are the `Winlogon` desktop, which only SYSTEM can open, and a service (session 0) has no screen. So the service starts the bridge as SYSTEM in the console session and keeps it there (restarted when the session changes or it exits); before each command its input thread moves onto whichever desktop has input. Apps it opens and the Start menu it lists are the signed-in user's (`WTSQueryUserToken`). `unlock` types the PIN as keys, Enter only if still locked (never into an unlocked desktop).
@@ -212,7 +211,7 @@ Railway project `archangel`, two services, both deployed from `main` on push. Se
 
 ## Limits
 
-- `FLAG_SECURE` screens (banking, payments) screenshot black; `ui_tree` usually still works.
+- `FLAG_SECURE` screens (banking, payments) screenshot black, so the pilot can't see them.
 - Some apps detect accessibility services or ignore synthetic input.
 - The phone has no SIM: no texts or calls on it. The orchestrator prompt says so (edit it there if that changes).
 - Can't pass a secure lock screen. Unattended: no lock, "Stay awake while charging", battery optimisation off.

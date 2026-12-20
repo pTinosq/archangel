@@ -8,7 +8,6 @@ dependencies = [
     "pydantic>=2.9",
     "websockets>=14",
     "pywin32>=308; sys_platform == 'win32'",
-    "uiautomation>=2.0.20; sys_platform == 'win32'",
 ]
 
 [dependency-groups]

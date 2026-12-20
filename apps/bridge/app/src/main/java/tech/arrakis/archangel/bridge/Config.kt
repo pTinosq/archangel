@@ -11,7 +11,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.serialization.Serializable
 
 /** What the connection uses: the relay it dials and the name it gives. */
-@Serializable
 data class Config(val url: String, val token: String, val device: String)
 
 @Serializable
@@ -29,14 +28,9 @@ data class BridgeSettings(val mode: Mode, val dev: Relay, val prod: Relay, val d
     fun withRelay(relay: Relay): BridgeSettings = if (mode == Mode.Dev) copy(dev = relay) else copy(prod = relay)
 
     companion object {
-        /** Saved settings. Saved before there were modes, it's one relay: prod if it's `wss://`, else dev. */
+        /** Saved settings; [defaults] if they can't be read, so a bad value never crashes the service. */
         fun decode(json: String, defaults: BridgeSettings): BridgeSettings =
-            runCatching { BridgeJson.decodeFromString<BridgeSettings>(json) }.getOrElse {
-                val old = BridgeJson.decodeFromString<Config>(json)
-                val relay = Relay(old.url, old.token)
-                if (old.url.startsWith("wss://")) defaults.copy(mode = Mode.Prod, prod = relay, device = old.device)
-                else defaults.copy(dev = relay, device = old.device)
-            }
+            runCatching { BridgeJson.decodeFromString<BridgeSettings>(json) }.getOrDefault(defaults)
     }
 }
 

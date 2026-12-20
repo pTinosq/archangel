@@ -87,7 +87,7 @@ class CommandExecutorTest {
 
     @Test
     fun `unexpected exceptions become internal errors`() = runTest {
-        assertError("internal", executor.execute("""{"id":"1","type":"ui_tree"}"""))
+        assertError("internal", executor.execute("""{"id":"1","type":"type","text":"hi"}"""))
     }
 
     private fun assertError(code: String, reply: Reply) {
@@ -136,17 +136,13 @@ private class FakeDevice : Device {
         calls += "swipe $x1,$y1 -> $x2,$y2 in ${durationMs}ms"
     }
 
-    override suspend fun type(text: String) {
-        calls += "type $text"
-    }
+    override suspend fun type(text: String) = throw IllegalStateException("boom")
 
     override fun key(key: GlobalKey) {
         calls += "key $key"
     }
 
     override fun launch(packageName: String) = throw CommandException(ErrorCode.NOT_FOUND, packageName)
-
-    override fun uiTree() = throw IllegalStateException("boom")
 
     override fun apps() = Apps(listOf(App("WhatsApp", "com.whatsapp")))
 

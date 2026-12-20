@@ -53,6 +53,7 @@ def test_screenshot_returns_its_scaled_size_and_base64():
         {"type": "powershell", "script": "x" * 6_001},
         {"type": "location", "lat": 1, "lon": 2},  # Android's
         {"type": "wake", "mac": "aa:bb:cc:dd:ee:ff"},  # Android's
+        {"type": "swipe", "x1": 1, "y1": 2, "x2": 3, "y2": 4},  # Android's
         {"type": "teleport"},
     ],
 )
@@ -63,7 +64,7 @@ def test_bad_commands_are_invalid(command):
 
 def test_another_platforms_command_says_so():
     [reply] = run(FakeDevice(), {"id": "1", "type": "location"})
-    assert reply["error"]["message"] == "Not a command on windows: location"
+    assert "'location'" in reply["error"]["message"] and "'powershell'" in reply["error"]["message"]
 
 
 def test_a_validation_error_names_the_field():
@@ -108,10 +109,9 @@ def test_unexpected_failures_are_internal_and_never_raise():
     assert reply["error"] == {"code": "internal", "message": "RuntimeError: boom"}
 
 
-def test_apps_and_ui_tree_return_data():
-    apps, tree = run(FakeDevice(), {"id": "1", "type": "apps"}, {"id": "2", "type": "ui_tree"})
+def test_apps_returns_data():
+    [apps] = run(FakeDevice(), {"id": "1", "type": "apps"})
     assert apps["data"] == {"apps": [{"label": "Notepad", "package": "notepad"}]}
-    assert tree["data"]["windows"][0]["class"] == "Window"
 
 
 def test_powershell_returns_the_exit_code_and_output():

@@ -47,7 +47,6 @@ class CommandExecutor(private val device: Device) {
                 require(command.quality in 1..100) { "quality must be in 1..100" }
                 return BridgeJson.encodeToJsonElement(device.screenshot(command.scale, command.quality))
             }
-            is Command.UiTree -> return BridgeJson.encodeToJsonElement(device.uiTree())
             is Command.Apps -> return BridgeJson.encodeToJsonElement(device.apps())
             is Command.Tap -> device.swipe(command.x, command.y, command.x, command.y, command.durationMs)
             is Command.Swipe -> device.swipe(command.x1, command.y1, command.x2, command.y2, command.durationMs)

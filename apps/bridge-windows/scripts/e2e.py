@@ -100,8 +100,6 @@ def exercise(http: httpx.Client, name: str, label: str) -> None:
     apps = command(http, name, {"type": "apps"})
     assert apps["ok"], apps
     print(f"{len(apps['data']['apps'])} apps, e.g.", apps["data"]["apps"][:5])
-    tree = command(http, name, {"type": "ui_tree"})
-    assert tree["ok"], tree
     assert command(http, name, {"type": "key", "key": "esc"})["ok"]
     assert not command(http, name, {"type": "location", "lat": 1, "lon": 2})["ok"]
     ran = as_user(http, name)
