@@ -4,7 +4,6 @@ import sys
 
 import httpx
 import pydantic_ai
-from pydantic_ai.models import Model
 
 from agent import config, logs
 from agent.channels.cli import CliChannel
@@ -18,7 +17,7 @@ from agent.gateway import Gateway
 from agent.helper import Helper
 from agent.links import Links
 from agent.location import Whereabouts
-from agent.models import TIMEOUT, openrouter
+from agent.models import openrouter
 from agent.orchestrator import Orchestrator
 from agent.devices.guard import ModelGuard
 from agent.devices.investigator import ModelInvestigator
@@ -68,22 +67,12 @@ def main() -> None:
         ModelInvestigator(fallback, prompts.live("investigator")),
     )
     search = (key := config.tavily_api_key()) and tavily(key)
-    research_key, _ = config.research_api_key()
-    via = config.research_via()
-    logs.log.info("research uses %s", via)  # so it's plain whether it's the key the operator expects
-
-    def research_model(name: str, deep: bool = False) -> Model:
-        hosts = config.research_providers(deep) or None
-        return openrouter(name, DEEP_TIMEOUT if deep else TIMEOUT, api_key=research_key, providers=hosts)
-
     researcher = Researcher(
-        research_model(config.research_model()),
-        research_model(config.deep_research_model(), deep=True),
+        openrouter(config.research_model()),
+        openrouter(config.deep_research_model(), DEEP_TIMEOUT),
         search,
-        via=via,
-        fallbacks=[research_model(name) for name in config.research_fallbacks(deep=False)],
-        deep_fallbacks=[research_model(name, deep=True) for name in config.research_fallbacks(deep=True)],
-        key=research_key,
+        fallbacks=[openrouter(name) for name in config.RESEARCH_FALLBACKS],
+        deep_fallbacks=[openrouter(name, DEEP_TIMEOUT) for name in config.DEEP_RESEARCH_FALLBACKS],
     )
     site = config.public_url() or f"http://127.0.0.1:{config.port()}"
     connectors = Connectors(store, site, DATA)
