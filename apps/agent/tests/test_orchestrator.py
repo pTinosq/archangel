@@ -9,13 +9,13 @@ from fakes import (
     SCREEN,
     FakeChannel,
     FakeCoder,
-    FakeConnectors,
     FakeHelper,
     FakePilot,
     FakeReporter,
     FakeResearcher,
     FakeRouter,
     FakeSummariser,
+    an_orchestrator,
     devices,
     threads,
 )
@@ -28,15 +28,13 @@ from pydantic_ai import (
     ToolReturnPart,
     UserPromptPart,
 )
-from pydantic_ai.models.function import AgentInfo, FunctionModel
+from pydantic_ai.models.function import AgentInfo
 
 from agent import background
 from agent.events import Notice, OwnerMessage, Scheduled
-from agent.gateway import Gateway
 from agent.links import Links
 from agent.location import Whereabouts
 from agent.messages import Image, Message, Text
-from agent.orchestrator import Orchestrator
 from agent.runs import Outcome
 from agent.schedule import Schedule
 from agent.store import Location, Status
@@ -55,12 +53,12 @@ class Owner:
         store,
         respond,
         outcome: Outcome = Outcome(Status.DONE, "WhatsApp is open."),
-        whereabouts: Whereabouts | None = None,
         pc: str | None = None,
         router: FakeRouter | None = None,
-        tools: Tools | None = None,
+        **given,
     ):
-        """`pc`: the PC's state (None: there isn't one). `router`: by default, one conversation, as before threads."""
+        """`pc`: the PC's state (None: there isn't one). `router`: by default, one conversation, as before threads.
+        `given`: the orchestrator's other parts, instead of fakes."""
         self.requests: list[list[ModelMessage]] = []
         self.pilot, self.pc_pilot = FakePilot(outcome), FakePilot(Outcome(Status.DONE, "Excel is open."))
         pilots = {"phone": self.pilot, "pc": self.pc_pilot}
@@ -75,21 +73,18 @@ class Owner:
             self.requests.append(messages)
             return respond(messages, info)
 
-        gateway = Gateway([self.cli, self.email], store)
         self.schedule = Schedule(store.db)
-        self.orchestrator = Orchestrator(
-            FunctionModel(recording),
+        self.orchestrator = an_orchestrator(
             store,
-            self.tasks,
-            gateway,
-            FakeResearcher(),
-            FakeConnectors(),
-            devices(pc),
-            whereabouts or Whereabouts(store, Web(), None),
-            self.threads,
+            recording,
+            self.cli,
+            self.email,
+            tasks=self.tasks,
+            devices=devices(pc),
+            threads=self.threads,
             schedule=self.schedule,
             coder=self.coder,
-            tools=tools,
+            **given,
         )
 
     def says(self, *parts, via: FakeChannel | None = None) -> list[Message]:
@@ -530,19 +525,7 @@ def test_the_twin_is_read_for_whatever_the_owner_says_before_the_answer(store):
         return say("ok")
 
     cli = FakeChannel("cli")
-    tasks = Tasks(store, {"phone": FakePilot()}, FakeResearcher(), FakeReporter(), FakeHelper())
-    orchestrator = Orchestrator(
-        FunctionModel(model),
-        store,
-        tasks,
-        Gateway([cli], store),
-        FakeResearcher(),
-        FakeConnectors(),
-        devices(),
-        Whereabouts(store, Web(), None),
-        threads(store),
-        twin=twin,
-    )
+    orchestrator = an_orchestrator(store, model, cli, twin=twin)
     asyncio.run(orchestrator.handle(OwnerMessage(Message(cli.owner, (Text("who is my mum?"),)))))
     assert "Call him Alex." in seen["instructions"] and "ask_twin" in seen["tools"]
     assert "on what the owner just said:\nHer name is Helen." in seen["instructions"]  # read before answering

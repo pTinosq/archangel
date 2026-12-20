@@ -146,12 +146,12 @@ def main() -> None:
         devices,
         Whereabouts(store, web, links),
         threads,
-        prompts.live("orchestrator"),
         twin,
         schedule,
-        coder,
         tools,
         styles,
+        prompts.live("orchestrator"),
+        coder,
     )
     twin.notify = orchestrator.handle
     with contextlib.suppress(KeyboardInterrupt):
