@@ -2,6 +2,8 @@
 
 `apps/panel/`: React + Vite + plain CSS. Polls the agent's API every second (`channels/panel.py` serves it). Its buttons send owner messages, so approving from it costs one model call.
 
+The API's fields are the Python side's, snake_case: a dataclass goes out as it is. A route maps one by hand only to keep something back (a connector's secrets, a task's run, the twin's pages) or to add what's computed (a task's `open`, a link's `stale`, a thread's `full`). `api.ts` types what the panel reads.
+
 ## Pages
 
 Real paths (`route.tsx`), listed once in `App.tsx`'s `PAGES`; the agent answers a browser asking for a path it has no route for with the app.

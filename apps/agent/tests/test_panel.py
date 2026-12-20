@@ -101,12 +101,13 @@ def test_tasks_steps_and_screens(store):
     panel = Panel(store)
 
     [task] = panel.call("GET", "/api/tasks").json()
-    assert (task["goal"], task["status"], task["open"], task["reportTo"]) == (
+    assert (task["goal"], task["status"], task["open"], task["report_to"]["channel"]) == (
         "post hello",
         "needs approval",
         True,
         "cli",
     )
+    assert "run" not in task  # the sub-agent's history stays here
     first, waiting = panel.call("GET", "/api/tasks/1/steps").json()
     screen = panel.call("GET", f"/api/images/{first['screen']}")
     assert (screen.content, screen.headers["content-type"]) == (b"jpg", "image/jpeg")
@@ -117,13 +118,12 @@ def test_tasks_steps_and_screens(store):
 def test_prompts_edit_and_reset(store):
     panel = Panel(store)
     edited = panel.call("PUT", "/api/prompts/guard", json={"text": "Always ask."}).json()
-    assert (edited["text"], edited["edited"]) == ("Always ask.", True)
+    assert edited["text"] == "Always ask." != edited["default"]
     assert panel.prompts.live("guard")() == "Always ask."
     assert Prompts(store)["guard"] == "Always ask."  # survives a restart
 
     reset = panel.call("DELETE", "/api/prompts/guard").json()
-    assert reset["edited"] is False
-    assert panel.prompts["guard"] == reset["default"]
+    assert reset["text"] == reset["default"] == panel.prompts["guard"]
     assert panel.call("PUT", "/api/prompts/nope", json={"text": "x"}).status_code == 404
 
 
@@ -247,18 +247,11 @@ def test_connectors_are_added_and_listed_without_their_secrets(store):
     assert "http://localhost/connectors/callback" in panel.call("GET", "/api/connectors").json()["services"][0]["help"]
     settings = {"client_id": "id", "client_secret": "secret"}
     added = panel.call("POST", "/api/connectors", json={"kind": "google", "settings": settings, "profile": "work"})
-    assert added.json()["signIn"].startswith("https://accounts.google.com/")
+    assert added.json().startswith("https://accounts.google.com/")
 
     listed = panel.call("GET", "/api/connectors").json()
     assert listed["connectors"] == [
-        {
-            "name": "work_google",
-            "kind": "google",
-            "title": "Gmail and Calendar",
-            "account": "",
-            "profile": "work",
-            "signedIn": False,
-        }
+        {"name": "work_google", "title": "Gmail and Calendar", "account": "", "profile": "work", "signed_in": False}
     ]
     assert "secret" not in json.dumps(listed["connectors"])
 
@@ -359,12 +352,11 @@ def test_what_s_scheduled_soonest_first(store):
     sms = Address("sms", "owner")
     panel.schedule.add(2_000_000_000, "Ring them with the weather", "every weekday at 7 call me", sms, 3, "0 7 * * 1-5")
     panel.schedule.add(1_900_000_000, "Text them: call Sam", "", sms, None)
-    assert panel.call("GET", "/api/schedule").json() == [
-        {"id": 2, "due": 1_900_000_000, "what": "Text them: call Sam", "said": "", "every": "", "progress": "",
-         "reportTo": "sms", "thread": None},
-        {"id": 1, "due": 2_000_000_000, "what": "Ring them with the weather", "said": "every weekday at 7 call me",
-         "every": "0 7 * * 1-5", "progress": "", "reportTo": "sms", "thread": 3},
-    ]  # fmt: skip
+    jobs = panel.call("GET", "/api/schedule").json()
+    assert [(j["id"], j["due"], j["said"], j["every"], j["report_to"]["channel"], j["thread"]) for j in jobs] == [
+        (2, 1_900_000_000, "", "", "sms", None),
+        (1, 2_000_000_000, "every weekday at 7 call me", "0 7 * * 1-5", "sms", 3),
+    ]
 
 
 def test_what_s_running_and_since_when(store, monkeypatch):

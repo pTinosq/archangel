@@ -41,7 +41,6 @@ from agent.schedule import Job, Schedule
 from agent.store import Line, Step, Store, Task
 from agent.threads import FULL, Threads
 from agent.tools import Tools
-from agent.threads.store import Thread
 from agent.twin.graph import Graph, Link
 from agent.web import Web
 
@@ -76,13 +75,13 @@ class PanelChannel(WebChannel):
         _thread_routes(web.app, threads, store)
 
         @web.app.get("/api/schedule")
-        async def scheduled() -> list[dict]:
-            return [_job(job) for job in schedule.upcoming()]
+        async def scheduled() -> list[Job]:
+            return schedule.upcoming()
 
         @web.app.get("/api/roadmap")
-        async def roadmap_() -> dict:
+        async def roadmap_() -> roadmap.Roadmap:
             """docs/roadmap.md, parsed now: the page is a view of the document and never a copy."""
-            return roadmap.read().as_json()
+            return roadmap.read()
 
         if not web.public:  # the twin's evals: for working on it locally, never on the internet
             evals_tab.routes(web.app)
@@ -167,18 +166,18 @@ def _routes(app: FastAPI, channel: PanelChannel, store: Store, prompts: Prompts,
 
     @app.get("/api/tasks")
     async def tasks() -> list[dict]:
-        return [_task(task, store.has_page(task.id)) for task in store.tasks()]
+        return [_task(task, store) for task in store.tasks()]
 
     @app.get("/api/tasks/{id}/steps")
     async def steps(id: int, after: int = 0) -> list[Step]:
         return store.steps(id, after)
 
     @app.put("/api/tasks/{id}/public")
-    async def make_public(id: int, visibility: Visibility) -> dict:
+    async def make_public(id: int, visibility: Visibility) -> Visibility:
         if not store.has_page(id):
             raise HTTPException(404, "No such report")
         store.make_public(id, visibility.public)
-        return visibility.model_dump()
+        return visibility
 
     @app.get("/api/images/{name}")
     async def image(name: str) -> Response:
@@ -215,16 +214,16 @@ def _routes(app: FastAPI, channel: PanelChannel, store: Store, prompts: Prompts,
         )
 
     @app.get("/api/prompts")
-    async def list_prompts() -> list[dict]:
-        return [_prompt(prompt) for prompt in prompts.all()]
+    async def list_prompts() -> list[Prompt]:
+        return prompts.all()
 
     @app.put("/api/prompts/{name}")
-    async def edit_prompt(name: str, said: Said) -> dict:
-        return _prompt(_edit(prompts, name, said.text))
+    async def edit_prompt(name: str, said: Said) -> Prompt:
+        return _edit(prompts, name, said.text)
 
     @app.delete("/api/prompts/{name}")
-    async def reset_prompt(name: str) -> dict:
-        return _prompt(_edit(prompts, name, None))
+    async def reset_prompt(name: str) -> Prompt:
+        return _edit(prompts, name, None)
 
 
 def _connector_routes(app: FastAPI, connectors: Connectors) -> None:
@@ -233,7 +232,7 @@ def _connector_routes(app: FastAPI, connectors: Connectors) -> None:
         return {"services": connectors.services(), "connectors": [_connector(c) for c in connectors.all()]}
 
     @app.post("/api/connectors")
-    async def add(new: NewConnector) -> dict:
+    async def add(new: NewConnector) -> str | None:
         try:
             connector = connectors.add(new.kind, new.settings, new.profile)
         except ValueError as error:
@@ -241,10 +240,10 @@ def _connector_routes(app: FastAPI, connectors: Connectors) -> None:
         return await sign_in(connector.name)
 
     @app.post("/api/connectors/{name}/sign-in")
-    async def sign_in(name: str) -> dict:
+    async def sign_in(name: str) -> str | None:
         """Where to send the owner to sign in; none if they still are."""
         try:
-            return {"signIn": await connectors.sign_in(name)}
+            return await connectors.sign_in(name)
         except KeyError as error:
             raise HTTPException(404, f"No connector called {name!r}") from error
         except Exception as error:  # the service: down, or refusing
@@ -318,23 +317,20 @@ def _twin_routes(app: FastAPI, graph: Graph) -> None:
 
     @app.get("/api/twin")
     async def whole() -> dict:
-        stale = {(link.source, link.target) for link in graph.stale()}
+        """Without the pages: it's polled every second, and a page is read when its node is opened."""
         return {
             "nodes": [{"name": n.name, "aliases": n.aliases, "router": not n.page.strip()} for n in graph.nodes()],
-            "links": [_link(link, (link.source, link.target) in stale) for link in graph.links()],
+            "links": _links(graph, graph.links()),
         }
 
     @app.get("/api/twin/nodes/{name}")
     async def node(name: str) -> dict:
         found = _found(graph, name)
-        stale = {(link.source, link.target) for link in graph.stale()}
         return {
-            "name": found.name,
-            "aliases": found.aliases,
-            "page": found.page,
-            "from": [_link(link, (link.source, link.target) in stale) for link in graph.links_from(found.name)],
-            "to": [_link(link, (link.source, link.target) in stale) for link in graph.links_to(found.name)],
-            "history": [asdict(change) for change in graph.history(found.name)],
+            **asdict(found),
+            "from": _links(graph, graph.links_from(found.name)),
+            "to": _links(graph, graph.links_to(found.name)),
+            "history": graph.history(found.name),
         }
 
     @app.post("/api/twin/nodes")
@@ -378,31 +374,15 @@ THREADS_LISTED = 200
 def _thread_routes(app: FastAPI, threads: Threads, store: Store) -> None:
     @app.get("/api/threads")
     async def listed() -> list[dict]:
-        return [_thread(thread) for thread in threads.store.recent(THREADS_LISTED)]
+        """`full`: the size at which a thread carries on in a new one."""
+        return [{**asdict(thread), "full": FULL} for thread in threads.store.recent(THREADS_LISTED)]
 
     @app.get("/api/threads/{id}")
     async def one(id: int) -> dict:
-        if not (thread := threads.store.get(id)):
+        """What was said in it and its tasks; the list has the rest."""
+        if not threads.store.get(id):
             raise HTTPException(404, f"No thread #{id}")
-        return {
-            **_thread(thread),
-            "lines": store.lines(thread=id),
-            "tasks": [_task(task, store.has_page(task.id)) for task in store.tasks(thread=id)],
-        }
-
-
-def _thread(thread: Thread) -> dict:
-    return {
-        "id": thread.id,
-        "title": thread.title,
-        "summary": thread.summary,
-        "open": thread.open,
-        "created": thread.created,
-        "updated": thread.updated,
-        "size": thread.size,
-        "full": FULL,
-        "continues": thread.continues,
-    }
+        return {"lines": store.lines(thread=id), "tasks": [_task(task, store) for task in store.tasks(thread=id)]}
 
 
 def _found(graph: Graph, name: str):
@@ -419,8 +399,10 @@ def _refused(edit) -> None:
         raise HTTPException(400, str(error))
 
 
-def _link(link: Link, stale: bool) -> dict:
-    return {**asdict(link), "stale": stale}
+def _links(graph: Graph, links: list[Link]) -> list[dict]:
+    """Each with `stale`: its target's page changed since its preview was written; the writer rewrites it next run."""
+    stale = set(graph.stale())
+    return [{**asdict(link), "stale": link in stale} for link in links]
 
 
 def _public_report(store: Store, path: str) -> bool:
@@ -430,43 +412,15 @@ def _public_report(store: Store, path: str) -> bool:
     return bool((task := store.task(int(found[1]))) and task.public)
 
 
-def _task(task: Task, page: bool) -> dict:
-    return {
-        "id": task.id,
-        "goal": task.goal,
-        "kind": task.kind,
-        "page": page,
-        "public": task.public,
-        "status": task.status,
-        "open": task.status.open,
-        "report": task.report,
-        "reportTo": task.report_to.channel,
-        "thread": task.thread,
-    }
+def _task(task: Task, store: Store) -> dict:
+    """Not its run (the sub-agent's history): large, and its steps show it. `page`: it wrote a report."""
+    shown = ("id", "goal", "kind", "status", "report", "report_to", "public", "thread")
+    return {name: getattr(task, name) for name in shown} | {"open": task.status.open, "page": store.has_page(task.id)}
 
 
-def _job(job: Job) -> dict:
-    return {
-        "id": job.id,
-        "due": job.due,
-        "what": job.what,
-        "said": job.said,
-        "every": job.every,
-        "progress": job.progress,
-        "reportTo": job.report_to.channel,
-        "thread": job.thread,
-    }
-
-
-def _connector(connector: Connector) -> dict:  # never the secrets or tokens
-    return {
-        "name": connector.name,
-        "kind": connector.kind,
-        "title": connector.title,
-        "account": connector.account,
-        "profile": connector.profile,
-        "signedIn": connector.signed_in,
-    }
+def _connector(connector: Connector) -> dict:
+    """Never its settings or tokens: they hold its secrets."""
+    return {name: getattr(connector, name) for name in ("name", "title", "account", "profile", "signed_in")}
 
 
 def _done(text: str, status: int = 200) -> HTMLResponse:
@@ -475,16 +429,6 @@ def _done(text: str, status: int = 200) -> HTMLResponse:
         f'<p style="font:16px system-ui;margin:2rem">{escape(text)} <a href="/connectors">Back to Archangel</a></p>',
         status,
     )
-
-
-def _prompt(prompt: Prompt) -> dict:
-    return {
-        "name": prompt.name,
-        "text": prompt.text,
-        "default": prompt.default,
-        "edited": prompt.edited,
-        "about": prompt.about,
-    }
 
 
 def _edit(prompts: Prompts, name: str, text: str | None) -> Prompt:

@@ -7,7 +7,7 @@ doesn't fit raises: a test parses the real document, so a broken one doesn't shi
 """
 
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from pathlib import Path
 
 # Beside the agent's source in a checkout; the Dockerfile copies the document to the same place under /app.
@@ -41,9 +41,6 @@ class Milestone:
 @dataclass
 class Roadmap:
     milestones: list[Milestone] = field(default_factory=list)
-
-    def as_json(self) -> dict:
-        return asdict(self)
 
 
 def read(path: Path | None = None) -> Roadmap:
