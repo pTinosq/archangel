@@ -46,7 +46,7 @@ Questions the web can answer don't touch the phone:
 - Quick ones are a web search (Tavily, with `TAVILY_API_KEY`).
 - "Look into…" is research (Perplexity Pro Search, a minute or two and a few pence). It runs beside phone tasks. Deep research (~60p) only runs after you agree to the cost.
 - Research uses your OpenRouter key (`OPENROUTER_API_KEY`), as every model call does. Refused over credit or a spend limit, it tries other models (Sonar Pro, then Sonnet with OpenRouter's web search; a few pence to ~30p a report); if they're refused too, the error quotes each refusal. Top up at openrouter.ai/settings/credits, or raise the key's limit at openrouter.ai/settings/keys. `ARCHANGEL_RESEARCH_MODEL` and `ARCHANGEL_DEEP_RESEARCH_MODEL` choose other research models.
-- A reporter agent (Claude) writes the result up as a short web page, and you get its link and a tldr.
+- A reporter agent (Claude) writes the result up as a short web page, and you get its link and a tldr. The icon at its top right downloads it as a PDF or Markdown.
 
 Reports are private (you, signed in) until you make one public to share it: ask Archangel, or flip it on the task's page.
 

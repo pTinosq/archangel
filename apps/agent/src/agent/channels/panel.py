@@ -17,6 +17,7 @@ Its buttons (approve, decline, cancel a task or something scheduled) send ordina
 goes through the one conversation and the orchestrator knows about it.
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -32,7 +33,7 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import Base64Bytes, BaseModel, Field
 
-from agent import activity, evals_tab, roadmap
+from agent import activity, evals_tab, exports, roadmap
 from agent.channels import WebChannel
 from agent.connectors import Connector, Connectors, Kind
 from agent.messages import MAX_IMAGE_BYTES, MAX_IMAGES, Address, Image, Message, Part, Text
@@ -47,7 +48,7 @@ from agent.web import Web
 log = logging.getLogger(__name__)
 
 FOREVER = "max-age=31536000, immutable"  # an image never changes under its name
-_REPORT_PATH = re.compile(r"/reports/([0-9]+)(?:/images/[^/]+)?")
+_REPORT_PATH = re.compile(r"/reports/([0-9]+)(?:/images/[^/]+|/download\.[a-z]+)?")
 HEARTBEAT_SECONDS = 1
 
 
@@ -192,8 +193,25 @@ def _routes(app: FastAPI, channel: PanelChannel, store: Store, prompts: Prompts,
         # Written by a model from what the web said: show it, but let nothing in it run or load.
         # Only its own pictures (`img-src 'self'`, which the sign-in or public rules cover as the page's own).
         return HTMLResponse(
-            page,
+            exports.with_menu(page, id),
             headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'"},
+        )
+
+    @app.get("/reports/{id}/download.{format}")
+    async def download(id: int, format: str) -> Response:
+        """The report as a file, made now from its page (`exports`); open exactly when the page is."""
+        if (page := store.page(id)) is None or format not in exports.FORMATS:
+            raise HTTPException(404, "No such report")
+        report, kind = exports.read(page), exports.FORMATS[format]
+        data = await asyncio.to_thread(kind.render, report, lambda name: store.page_image(id, name))
+        return Response(
+            data,
+            media_type=kind.media_type,
+            headers={
+                "Content-Disposition": f'attachment; filename="{report.name}.{format}"',
+                "Cache-Control": "private, no-cache",  # as its pictures: it may be made private later
+                "X-Content-Type-Options": "nosniff",
+            },
         )
 
     @app.get("/reports/{id}/images/{name}")
@@ -406,7 +424,7 @@ def _links(graph: Graph, links: list[Link]) -> list[dict]:
 
 
 def _public_report(store: Store, path: str) -> bool:
-    """A report's page and its pictures open together, or neither does."""
+    """A report's page, its pictures and its downloads open together, or none does."""
     if not (found := _REPORT_PATH.fullmatch(path)):
         return False
     return bool((task := store.task(int(found[1]))) and task.public)

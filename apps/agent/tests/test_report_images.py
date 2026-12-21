@@ -1,3 +1,5 @@
+import base64
+
 import httpx
 from fakes import FakeReporter, panel, request, tasks, threads
 from pydantic_ai import ModelResponse, ToolCallPart
@@ -151,6 +153,7 @@ async def test_a_reports_pictures_stay_with_it_and_follow_its_visibility(store):
     assert (shown.status_code, shown.content, shown.headers["content-type"]) == (200, PNG, "image/png")
     assert "private" in shown.headers["cache-control"]
     assert "img-src 'self'" in (await stranger("/reports/1")).headers["content-security-policy"]
+    assert base64.b64encode(PNG).decode() in (await stranger("/reports/1/download.md")).text  # it goes with it
     assert (await stranger("/reports/1/images/other.png")).status_code == 404
     assert (await stranger("/reports/1/images/img1.png/x")).status_code != 200
     store.make_public(1, False)

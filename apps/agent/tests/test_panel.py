@@ -153,6 +153,27 @@ async def test_research_reports_are_pages_that_run_nothing(store):
     assert page.headers["content-security-policy"].startswith("default-src 'none'")
     assert (await request(app, "GET", "/reports/2")).status_code == 404
 
+    # Its download menu: plain HTML, added as it's served, so the stored page stays the one source.
+    menu = '<a href="/reports/1/download.pdf">PDF</a><a href="/reports/1/download.md">Markdown</a></nav></details>'
+    assert '<details class="downloads">' in page.text and menu in page.text and "<script" not in page.text
+    assert "downloads" not in store.page(1)
+
+
+async def test_a_report_downloads_as_pdf_or_markdown(store):
+    tasks(store).start("the best funds", Address("cli", "local"), "research")
+    await background.idle()
+    app = panel(store)
+
+    pdf = await request(app, "GET", "/reports/1/download.pdf")
+    assert (pdf.headers["content-type"], pdf.content[:5]) == ("application/pdf", b"%PDF-")
+    assert pdf.headers["content-disposition"] == 'attachment; filename="the-best-funds.pdf"'
+    assert "private" in pdf.headers["cache-control"]
+    markdown = await request(app, "GET", "/reports/1/download.md")
+    assert markdown.headers["content-type"] == "text/markdown; charset=utf-8"
+    assert markdown.text.startswith("# the best funds\n") and "\n\nAll about the best funds.\n" in markdown.text
+    assert (await request(app, "GET", "/reports/1/download.docx")).status_code == 404
+    assert (await request(app, "GET", "/reports/2/download.pdf")).status_code == 404
+
 
 async def test_a_report_opens_for_anyone_only_once_made_public(store):
     started = tasks(store)
@@ -164,14 +185,18 @@ async def test_a_report_opens_for_anyone_only_once_made_public(store):
     async def stranger(path: str) -> int:
         return (await request(public, "GET", f"{PUBLIC}{path}")).status_code
 
-    assert await stranger("/reports/1") == 307  # to sign in
+    async def report() -> set[int]:
+        """The page and its downloads, which open together."""
+        return {await stranger(path) for path in ("/reports/1", "/reports/1/download.pdf", "/reports/1/download.md")}
+
+    assert await report() == {307}  # to sign in
 
     store.make_public(1, True)
-    assert (await stranger("/reports/1"), await stranger("/api/tasks")) == (200, 401)
+    assert (await report(), await stranger("/api/tasks")) == ({200}, 401)
 
     local = panel(store)
     assert (await request(local, "PUT", "/api/tasks/1/public", json={"public": False})).json() == {"public": False}
-    assert await stranger("/reports/1") == 307
+    assert await report() == {307}
     assert (await request(local, "GET", "/api/tasks")).json()[-1]["public"] is False
     no_report = await request(local, "PUT", "/api/tasks/2/public", json={"public": True})
     assert no_report.status_code == 404
