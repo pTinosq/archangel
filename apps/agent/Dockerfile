@@ -9,6 +9,10 @@ RUN npm run build
 
 FROM ghcr.io/astral-sh/uv:python3.13-bookworm-slim
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy PYTHONUNBUFFERED=1
+# DejaVu Sans, the font of reports' PDFs: without it they fall back to Vera, which has Western European letters only
+# (agent/exports.py). Its italics are in "extra".
+RUN apt-get update && apt-get install -y --no-install-recommends fonts-dejavu-core fonts-dejavu-extra \
+    && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/apps/agent
 COPY apps/agent/pyproject.toml apps/agent/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project

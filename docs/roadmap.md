@@ -48,6 +48,7 @@ Each milestone ships something usable and proves one idea.
 - **Quick questions** ("what time does Tesco close?") get a plain web search (Tavily), not deep research.
 - **A page to read on the phone.** The reporter (the main model) writes what research found as a short HTML page; the owner gets its link and a tldr.
 - **Pictures (added 2026-11-23).** The reporter may add pictures of what it reports on (product photos for a shortlist), from a search, a page it read or the owner's own, whichever the model chooses; none found, a text-only report. They're kept with the report and follow its visibility.
+- **Downloadable (added 2026-12-21).** Every report page has a download icon at its top right: PDF (the page's look, on paper the same shape) or Markdown, both made from the stored page, so older reports download too.
 - **Shareable (added 2026-10-20).** Reports are private (the owner, signed in) by default; the owner makes one public to send to someone, by asking or from the panel, and can ask which it is.
 - **Not the ChatGPT app:** it's free, but has no clear "done" signal, its layout can change, and a long report is hard to get off the screen. Phone notifications as a wake-up signal belong to M13.
 

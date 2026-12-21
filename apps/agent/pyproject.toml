@@ -8,13 +8,17 @@ dependencies = [
     "fastapi>=0.115",
     "httpx>=0.28.1",
     "pydantic-ai-slim[mcp,openrouter]>=2.57",
+    "reportlab>=5.1",
     "tzdata>=2026.6",
     "uvicorn>=0.32",
     "websockets>=17.2",
 ]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "pypdf>=7.4.2",
+    "pytest>=8",
+]
 
 [build-system]
 requires = ["hatchling"]
